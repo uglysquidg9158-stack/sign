@@ -19,7 +19,7 @@ async function db() {
     const value = await SQLite.openDatabaseAsync('sign-offline.db');
     await value.execAsync(`
       PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS local_accounts (
+      CREATE TABLE IF NOT EXISTS app_cache (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n      CREATE TABLE IF NOT EXISTS local_accounts (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL,
         username TEXT NOT NULL, account_type TEXT NOT NULL, pending INTEGER NOT NULL DEFAULT 0
       );
@@ -62,6 +62,17 @@ export async function getUnsyncedLogs(userId: string): Promise<ActivityLog[]> {
 export async function markLogsSynced(ids: number[]) {
   const d = await db();
   for (const id of ids) await d.runAsync('UPDATE activity_logs SET synced=1 WHERE id=?', id);
+}
+export async function cacheCurrentAccount(account: LocalAccount) {
+  await (await db()).runAsync('INSERT OR REPLACE INTO app_cache (key,value) VALUES (?,?)',
+    'current_account', JSON.stringify(account));
+}
+export async function getCachedCurrentAccount(): Promise<LocalAccount | null> {
+  const row = await (await db()).getFirstAsync<{value:string}>('SELECT value FROM app_cache WHERE key=?','current_account');
+  return row ? JSON.parse(row.value) as LocalAccount : null;
+}
+export async function clearCachedCurrentAccount() {
+  await (await db()).runAsync('DELETE FROM app_cache WHERE key=?','current_account');
 }
 export async function saveLocalAccounts(accounts: LocalAccount[]) {
   const d = await db();
