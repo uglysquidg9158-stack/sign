@@ -1,6 +1,6 @@
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import { pbkdf2 } from '@noble/hashes/pbkdf2.js';
+import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { Account } from './account';
@@ -23,10 +23,11 @@ async function storageKey(email: string): Promise<string> {
   return `offline_login_${digest.slice(0, 32)}`;
 }
 
-function deriveVerifier(password: string, salt: Uint8Array): Uint8Array {
-  return pbkdf2(sha256, utf8ToBytes(password), salt, {
+async function deriveVerifier(password: string, salt: Uint8Array): Promise<Uint8Array> {
+  return pbkdf2Async(sha256, utf8ToBytes(password), salt, {
     c: PBKDF2_ITERATIONS,
     dkLen: 32,
+    asyncTick: 10,
   });
 }
 
@@ -36,7 +37,7 @@ export async function saveOfflineLogin(
   account: Account
 ): Promise<void> {
   const salt = await Crypto.getRandomBytesAsync(16);
-  const verifier = deriveVerifier(password, salt);
+  const verifier = await deriveVerifier(password, salt);
   const record: OfflineCredential = {
     salt: bytesToHex(salt),
     verifier: bytesToHex(verifier),
@@ -79,7 +80,7 @@ export async function verifyOfflineLogin(
 
   try {
     const expected = hexToBytes(record.verifier);
-    const actual = deriveVerifier(password, hexToBytes(record.salt));
+    const actual = await deriveVerifier(password, hexToBytes(record.salt));
     if (expected.length !== actual.length) return null;
 
     // Compare every byte so the first mismatching byte does not end the check.
