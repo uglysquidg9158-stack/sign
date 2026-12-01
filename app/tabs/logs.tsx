@@ -1,11 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import { getLoggedInAccount, createAdminAccount, updateAdminAccount, deleteAdminAccount } from '../../database/account';
 import { addLog, finishCreate, finishOperation, getPendingOperations, getUnsyncedLogs, markAccountSynced, markLogsSynced, readLogs, setOperationError, type ActivityLog, type PendingOperation } from '../../database/offline';
 
 export default function Logs() {
-  const [userId,setUserId]=useState('');
   const [logs,setLogs]=useState<ActivityLog[]>([]);
   const [pending,setPending]=useState<PendingOperation[]>([]);
   const [passwords,setPasswords]=useState<Record<string,string>>({});
@@ -15,7 +14,6 @@ export default function Logs() {
 
   const refresh=useCallback(async()=>{
     const account=await getLoggedInAccount();
-    if(account)setUserId(account.id);
     if(!account){setStatus('Sign in to view your activity logs.');setLoading(false);return;}
     const [items,operations]=await Promise.all([readLogs(account.id),getPendingOperations()]);
     setLogs(items);setPending(operations);setLoading(false);
@@ -34,6 +32,8 @@ export default function Logs() {
       if(authError)throw authError;
 
       const operations=await getPendingOperations();
+      const startingUnsynced=await getUnsyncedLogs(account.id);
+      const hadWork=operations.length>0||startingUnsynced.length>0;
       let completed=0;
       let blocked=false;
       for(const op of operations){
@@ -69,7 +69,7 @@ export default function Logs() {
         ).then(({error})=>{if(error)throw error;});
         await markLogsSynced(unsynced.map(log=>log.id));
       }
-      await addLog(account.id,'Synchronization',`Sync completed. ${completed} queued account change(s) processed.`);
+      if(hadWork) await addLog(account.id,'Synchronization',`Sync processed ${completed} queued account change(s).`);
       // Include the synchronization event in the server history too.
       const latest=await getUnsyncedLogs(account.id);
       if(latest.length){
@@ -82,7 +82,7 @@ export default function Logs() {
       }
       setStatus(blocked?
         `Sync partially completed. ${completed} account change(s) uploaded; remaining changes are still queued.`:
-        `Sync finished. ${completed} account change(s) uploaded.`);
+        hadWork?`Sync finished. ${completed} account change(s) uploaded.`:'Everything is synchronized.');
     }catch(error:any){
       setStatus(error?.message||'Could not synchronize. Your local changes are still saved.');
     }finally{
@@ -91,11 +91,14 @@ export default function Logs() {
     }
   },[syncing,passwords,refresh]);
 
-  useEffect(()=>{refresh().then(()=>{sync();});},[]);
+  const syncRef=useRef(sync);
+  useEffect(()=>{syncRef.current=sync;},[sync]);
   useEffect(()=>{
-    const subscription=AppState.addEventListener('change',state=>{if(state==='active')sync();});
-    return()=>subscription.remove();
-  },[sync]);
+    refresh().then(()=>syncRef.current());
+    const interval=setInterval(()=>syncRef.current(),30000);
+    const subscription=AppState.addEventListener('change',state=>{if(state==='active')syncRef.current();});
+    return()=>{clearInterval(interval);subscription.remove();};
+  },[refresh]);
 
   return <View style={styles.container}>
     <Text style={styles.heading}>Activity Logs</Text>
