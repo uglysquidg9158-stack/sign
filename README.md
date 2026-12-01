@@ -17,7 +17,7 @@ A user must sign in successfully at least once while online before the app can u
 ## Android APK
 
 1. Install dependencies with `npm install`.
-2. Link the repository to an Expo/EAS project: `npx eas-cli@latest init`. This adds `extra.eas.projectId` to `app.json`.
+2. Link the repository to an Expo/EAS project: `npm run eas:init`. This adds `extra.eas.projectId` to `app.json`.
 3. Configure these EAS environment variables for the build environment:
    - `EXPO_PUBLIC_SUPABASE_URL`
    - `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
