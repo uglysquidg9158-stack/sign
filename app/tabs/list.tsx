@@ -75,7 +75,7 @@ export default function List(){
      }
     }else{
      const local={id:localId(),name:name.trim(),email:email.trim(),username:username.trim(),accountType:'user' as const};
-     await queueCreate(local,currentAccountId||'');
+     await queueCreate(local,currentAccountId||'',createOperationId);
      await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
     }
    }
