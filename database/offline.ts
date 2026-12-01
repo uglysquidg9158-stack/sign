@@ -52,10 +52,17 @@ export async function addLog(userId: string, action: string, details: string) {
     localId(), userId, action, details, new Date().toISOString()
   );
 }
-export async function readLogs(userId: string): Promise<ActivityLog[]> {
-  return await (await db()).getAllAsync<ActivityLog>(
-    'SELECT * FROM activity_logs WHERE user_id=? ORDER BY id DESC', userId
+export async function saveRemoteLogs(rows: Omit<ActivityLog,'id'|'synced'>[]) {
+  const d=await db();
+  for(const row of rows) await d.runAsync(
+    'INSERT OR IGNORE INTO activity_logs (client_id,user_id,action,details,created_at,synced) VALUES (?,?,?,?,?,1)',
+    row.client_id,row.user_id,row.action,row.details,row.created_at
   );
+}
+export async function readLogs(userId: string, includeAll = false): Promise<ActivityLog[]> {
+  return includeAll
+    ? await (await db()).getAllAsync<ActivityLog>('SELECT * FROM activity_logs ORDER BY created_at DESC,id DESC')
+    : await (await db()).getAllAsync<ActivityLog>('SELECT * FROM activity_logs WHERE user_id=? ORDER BY created_at DESC,id DESC', userId);
 }
 export async function getUnsyncedLogs(userId: string): Promise<ActivityLog[]> {
   return await (await db()).getAllAsync<ActivityLog>(
