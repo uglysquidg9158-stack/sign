@@ -1,7 +1,7 @@
 import React,{useEffect,useState}from'react';
 import{View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions}from'react-native';
 import{router}from'expo-router';
-import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable}from'../../database/account';
+import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable,validateUsername}from'../../database/account';
 import{addLog,getLocalAccounts,queueCreate,queueUpdate,queueDelete,localId}from'../../database/offline';
 
 export default function List(){
@@ -45,7 +45,7 @@ export default function List(){
  }
  async function saveAccount(){
   setSaveMessage('');setSaveMessageType('');
-  if(!name.trim()||!username.trim()){setSaveMessage('Fill in the name and username fields.');setSaveMessageType('error');return;}
+  if(!name.trim()||!username.trim()){setSaveMessage('Fill in the name and username fields.');setSaveMessageType('error');return;}\n  const usernameError=validateUsername(username);if(usernameError){setSaveMessage(usernameError);setSaveMessageType('error');return;}
   if(!editingId&&!email.trim()){setSaveMessage('Email is required for a new account.');setSaveMessageType('error');return;}
   try{
    setSaving(true);
@@ -61,7 +61,7 @@ export default function List(){
     if(online&&!password){setSaveMessage('A password is required when creating an account online.');setSaveMessageType('error');return;}
     if(online){
      try{
-      const id=await createAdminAccount(name.trim(),email.trim(),username.trim(),password);
+      await createAdminAccount(name.trim(),email.trim(),username.trim(),password);
       await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created.`);
      }catch(error){
       if(await isServerReachable())throw error;
@@ -87,13 +87,14 @@ export default function List(){
    {text:'Delete',style:'destructive',onPress:async()=>{
     try{
      const online=await isServerReachable();
+     let synced=online;
      if(online){
       try{await deleteAdminAccount(a.id);}
-      catch(error){if(await isServerReachable())throw error;await queueDelete(a.id,currentAccountId||'');}
-     }else await queueDelete(a.id,currentAccountId||'');
-     await addLog(currentAccountId||'', 'Account deleted', `${a.name} (${a.email}) deleted${online?'':' offline; awaiting sync'}.`);
+      catch(error){if(await isServerReachable())throw error;await queueDelete(a.id,currentAccountId||'');synced=false;}
+     }else{await queueDelete(a.id,currentAccountId||'');synced=false;}
+     await addLog(currentAccountId||'', 'Account deleted', `${a.name} (${a.email}) deleted${synced?'':' offline; awaiting sync'}.`);
      setExpandedId(null);setAccounts(current=>current.filter(item=>item.id!==a.id));
-     Alert.alert('Deleted',online?'Account deleted.':'Account removed on this device. Server deletion is pending sync.');
+     Alert.alert('Deleted',synced?'Account deleted.':'Account removed on this device. Server deletion is pending sync.');
     }catch(e:any){Alert.alert('Error',e?.message||'Could not delete account.');}
    }}
   ]);
@@ -128,7 +129,7 @@ export default function List(){
      <TextInput style={styles.input} placeholder="Full name" placeholderTextColor="#555" value={name} onChangeText={setName}/>
      <TextInput style={[styles.input,editingId?{opacity:.65}:null]} placeholder="Email" placeholderTextColor="#555" value={email} onChangeText={setEmail} editable={!editingId} autoCapitalize="none" keyboardType="email-address"/>
      <TextInput style={styles.input} placeholder="Username" placeholderTextColor="#555" value={username} onChangeText={setUsername} autoCapitalize="none"/>
-     {!editingId&&<TextInput style={styles.input} placeholder="Temporary password" placeholderTextColor="#555" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none"/>}
+     {!editingId&&<TextInput style={styles.input} placeholder="Password (required online; set before offline sync)" placeholderTextColor="#555" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none"/>}
      {saveMessage!==''&&<Text style={[styles.formMessage,saveMessageType==='error'?styles.formError:styles.formSuccess]}>{saveMessage}</Text>}
      <TouchableOpacity style={[styles.saveButton,saving&&{opacity:.6}]} onPress={saveAccount} disabled={saving}><Text style={styles.saveText}>{saving?'Please wait...':editingId?'Save Changes':'Create Account'}</Text></TouchableOpacity>
      <TouchableOpacity style={styles.cancelButton} onPress={()=>setModalVisible(false)} disabled={saving}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
