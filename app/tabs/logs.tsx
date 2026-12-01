@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { useFocusEffect } from 'expo-router';
 import { getLoggedInAccount, createAdminAccount, updateAdminAccount, deleteAdminAccount } from '../../database/account';
 import { addLog, finishCreate, finishDelete, finishOperation, getPendingOperations, getUnsyncedLogs, markAccountSynced, markLogsSynced, readLogs, saveRemoteLogs, setOperationError, type ActivityLog, type PendingOperation } from '../../database/offline';
 
@@ -101,8 +102,10 @@ export default function Logs() {
 
   const syncRef=useRef(sync);
   useEffect(()=>{syncRef.current=sync;},[sync]);
-  useEffect(()=>{
+  useFocusEffect(useCallback(()=>{
     refresh().then(()=>syncRef.current());
+  },[refresh]));
+  useEffect(()=>{
     const interval=setInterval(()=>syncRef.current(),30000);
     const subscription=AppState.addEventListener('change',state=>{if(state==='active')syncRef.current();});
     return()=>{clearInterval(interval);subscription.remove();};
