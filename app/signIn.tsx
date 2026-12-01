@@ -234,7 +234,23 @@ export default function SignIn() {
             }
 
 
-            await addLog(result.account.id, 'Signed in', 'Signed in successfully.');
+            await addLog(
+                result.account.id,
+                result.offline ? 'Signed in offline' : 'Signed in',
+                result.offline
+                    ? 'Signed in using this device’s saved credential. Changes requiring the server will remain local until an online sign-in is available.'
+                    : 'Signed in successfully.'
+            );
+
+            // Offline sign-in is a device-only identity check, not a Supabase server session.
+            if (result.offline) {
+                Alert.alert(
+                    'Offline Sign In',
+                    'You are signed in on this device. Server actions and syncing will need an internet connection and a fresh online sign-in.',
+                    [{ text: 'Continue', onPress: () => router.replace('/tabs/list') }]
+                );
+                return;
+            }
 
             // NAVIGATE TO LIST
             router.replace('/tabs/list');
