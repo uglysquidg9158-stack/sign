@@ -95,7 +95,7 @@ export async function saveLocalAccounts(accounts: LocalAccount[]) {
 }
 export async function getLocalAccounts(): Promise<LocalAccount[]> {
   return await (await db()).getAllAsync<LocalAccount>(
-    'SELECT id,name,email,username,account_type AS accountType,pending FROM local_accounts ORDER BY name COLLATE NOCASE'
+    'SELECT id,name,email,username,account_type AS accountType,pending FROM local_accounts WHERE pending<>2 ORDER BY name COLLATE NOCASE'
   );
 }
 export async function queueCreate(account: LocalAccount, userId: string) {
@@ -130,7 +130,7 @@ export async function queueDelete(id: string, userId: string) {
     await d.runAsync('DELETE FROM pending_operations WHERE record_id=? AND user_id=?',id,userId);
     await d.runAsync('DELETE FROM local_accounts WHERE id=?',id);
   } else {
-    await d.runAsync('DELETE FROM local_accounts WHERE id=?',id);
+    await d.runAsync('UPDATE local_accounts SET pending=2 WHERE id=?',id);
     await d.runAsync('INSERT INTO pending_operations (user_id,action,record_id,payload,created_at) VALUES (?,?,?,?,?)',
       userId,'delete',id,'{}',new Date().toISOString());
   }
@@ -148,7 +148,7 @@ export async function finishCreate(tempId: string, serverId: string) {
   const d = await db();
   await d.runAsync('UPDATE local_accounts SET id=?,pending=0 WHERE id=?',serverId,tempId);
 }
-export async function markAccountSynced(id: string) {
+export async function finishDelete(id: string) {\n  await (await db()).runAsync('DELETE FROM local_accounts WHERE id=?',id);\n}\nexport async function markAccountSynced(id: string) {
   await (await db()).runAsync('UPDATE local_accounts SET pending=0 WHERE id=?',id);
 }
 export { localId };
