@@ -34,11 +34,17 @@ Deno.serve(async (req: Request) => {
       const name = String(body.name ?? "").trim();
       const email = String(body.email ?? "").trim().toLowerCase();
       const username = String(body.username ?? "").trim().toLowerCase();
-      const password = String(body.password ?? "");
+      const password = String(body.password ?? "");\n      const operationId = String(body.operationId ?? "");
       if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Enter a name and valid email." }, 400);
       if (username.length < 4 || !/^[a-z0-9_]+$/.test(username)) return json({ error: "Username must be at least 4 characters and use letters, numbers, or underscores." }, 400);
       if (password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) return json({ error: "Password must be 8+ characters and include uppercase, lowercase, and a number." }, 400);
-      const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name, username }, app_metadata: { role: "user" } });
+      if (operationId) {
+        const { data: existingUsers, error: listError } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+        if (listError) throw listError;
+        const previous = existingUsers.users.find((candidate) => candidate.user_metadata?.offline_operation_id === operationId);
+        if (previous) return json({ success: true, id: previous.id });
+      }
+      const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name, username, ...(operationId ? { offline_operation_id: operationId } : {}) }, app_metadata: { role: "user" } });
       if (error) throw error;
       const { error: profileError } = await admin.from("profiles").upsert({ id: data.user.id, name, email, username, role: "user" });
       if (profileError) { await admin.auth.admin.deleteUser(data.user.id); throw profileError; }
@@ -51,7 +57,7 @@ Deno.serve(async (req: Request) => {
       if (!id || !name) return json({ error: "Account ID and name are required." }, 400);
       if (username.length < 4 || !/^[a-z0-9_]+$/.test(username)) return json({ error: "Username must be at least 4 characters and use letters, numbers, or underscores." }, 400);
       const { data: target, error: targetError } = await admin.from("profiles").select("id").eq("id", id).single();
-      if (targetError || !target) return json({ error: "Account not found." }, 404);
+      if (targetError || !target) return json({ success: true, alreadyDeleted: true });
       const { error } = await admin.from("profiles").update({ name, username, updated_at: new Date().toISOString() }).eq("id", id);
       if (error) throw error;
       const { error: metadataError } = await admin.auth.admin.updateUserById(id, { user_metadata: { name, username } });
