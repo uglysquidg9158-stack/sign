@@ -45,6 +45,20 @@ Deno.serve(async (req: Request) => {
         const previous = existingUsers.users.find((candidate) => candidate.user_metadata?.offline_operation_id === operationId);
         if (previous) return json({ success: true, id: previous.id });
       }
+
+      // The auth.users trigger creates the matching profiles row. Check the
+      // unique username first so Postgres does not surface a generic
+      // "Database error creating new user" from inside that trigger.
+      const { data: usernameMatch, error: usernameLookupError } = await admin
+        .from("profiles").select("id").eq("username", username).maybeSingle();
+      if (usernameLookupError) throw usernameLookupError;
+      if (usernameMatch) return json({ error: "That username is already taken. Choose another username." }, 409);
+
+      const { data: emailMatch, error: emailLookupError } = await admin
+        .from("profiles").select("id").eq("email", email).maybeSingle();
+      if (emailLookupError) throw emailLookupError;
+      if (emailMatch) return json({ error: "An account with that email already exists." }, 409);
+
       const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name, username, ...(operationId ? { offline_operation_id: operationId } : {}) }, app_metadata: { role: "user" } });
       if (error) throw error;
       const { error: profileError } = await admin.from("profiles").upsert({ id: data.user.id, name, email, username, role: "user" });
