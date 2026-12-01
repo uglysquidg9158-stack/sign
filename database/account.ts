@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import * as Network from 'expo-network';
 import { cacheCurrentAccount, getCachedCurrentAccount, clearCachedCurrentAccount, saveLocalAccounts, LocalAccount } from './offline';
 import { saveOfflineLogin, verifyOfflineLogin } from './offlineAuth';
 
@@ -24,7 +25,7 @@ async function offlineLogin(email:string,password:string):Promise<LoginResult>{
   if(!account)return{success:false,message:'No offline sign-in is saved for this account on this device yet. After installing this version, connect to the internet and sign in successfully once. Offline sign-in expires after 30 days.'};
   const{error:signOutError}=await supabase.auth.signOut({scope:'local'});
   if(signOutError)throw signOutError;
-  await cacheCurrentAccount(toLocal(account));
+  void cacheCurrentAccount(toLocal(account)).catch(error=>console.warn('Could not cache offline account:',error));
   return{success:true,account,offline:true};
  }catch(error){
   console.warn('Offline sign-in could not read the secure credential:',error);
@@ -34,6 +35,16 @@ async function offlineLogin(email:string,password:string):Promise<LoginResult>{
 export async function loginAccount(email:string,password:string):Promise<LoginResult>{
  const normalizedEmail=email.trim();
  if(!normalizedEmail||!password)return{success:false,message:'Enter your email and password.'};
+ // Read the OS network state before contacting Supabase. A disconnected device
+ // should go straight to local verification instead of waiting for fetch timeout.
+ try{
+  const network=await Network.getNetworkStateAsync();
+  if(network.isConnected===false||network.isInternetReachable===false){
+   return offlineLogin(normalizedEmail,password);
+  }
+ }catch{
+  // If the OS cannot determine reachability, let Supabase make the final decision.
+ }
  let authUserId: string;
  try{
   const response=await supabase.auth.signInWithPassword({email:normalizedEmail,password});
@@ -56,7 +67,9 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
   return{success:false,message:'Your profile could not be loaded. Please contact support.'};
  }
  const account=map(data as Row);
- await cacheCurrentAccount(toLocal(account));
+ // SQLite caching is useful for later offline access, but it should not delay
+ // a login that Supabase has already approved.
+ void cacheCurrentAccount(toLocal(account)).catch(error=>console.warn('Could not cache signed-in account:',error));
  // Save the offline verifier in the background. The server has already authenticated
  // the user, so password derivation must not delay navigation into the app.
  void saveOfflineLogin(normalizedEmail,password,account).catch(error=>{
