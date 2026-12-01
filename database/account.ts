@@ -1,43 +1,68 @@
 import { supabase } from '../lib/supabase';
-export type AccountType='user'|'admin';export type Account={id:string;name:string;email:string;username:string;accountType:AccountType};export type LoginResult={success:boolean;account?:Account;message?:string};type Row={id:string;name:string;email:string;username:string;role:AccountType};const map=(r:Row):Account=>({id:r.id,name:r.name,email:r.email,username:r.username,accountType:r.role});
+import { cacheCurrentAccount, getCachedCurrentAccount, clearCachedCurrentAccount, LocalAccount } from './offline';
+
+export type AccountType='user'|'admin';
+export type Account={id:string;name:string;email:string;username:string;accountType:AccountType};
+export type LoginResult={success:boolean;account?:Account;message?:string};
+type Row={id:string;name:string;email:string;username:string;role:AccountType};
+const map=(r:Row):Account=>({id:r.id,name:r.name,email:r.email,username:r.username,accountType:r.role});
+const toLocal=(a:Account):LocalAccount=>({...a});
 export function validateUsername(v:string):string|null{if(!v.trim())return'Username is required.';if(v.length<4)return'Username must contain at least 4 characters.';if(!/^[a-zA-Z0-9_]+$/.test(v))return'Username can only contain letters, numbers and underscores.';return null;}
 export function validatePassword(v:string):string|null{if(!v)return'Password is required.';if(v.length<8)return'Password must contain at least 8 characters.';if(!/[A-Z]/.test(v))return'Password must contain an uppercase letter.';if(!/[a-z]/.test(v))return'Password must contain a lowercase letter.';if(!/[0-9]/.test(v))return'Password must contain a number.';return null;}
 export async function registerAccount(name:string,email:string,username:string,password:string):Promise<void>{const u=validateUsername(username);if(u)throw new Error(u);const p=validatePassword(password);if(p)throw new Error(p);if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))throw new Error('Enter a valid email address.');const{error}=await supabase.auth.signUp({email:email.trim(),password,options:{data:{name:name.trim(),username:username.trim().toLowerCase()}}});if(error)throw error;}
-export async function loginAccount(email:string,password:string):Promise<LoginResult>{if(!email.trim()||!password)return{success:false,message:'Enter your email and password.'};const{data:authData,error}=await supabase.auth.signInWithPassword({email:email.trim(),password});if(error)return{success:false,message:error.message};const{data,error:e}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',authData.user.id).single();if(e||!data){await supabase.auth.signOut();return{success:false,message:'Your profile could not be loaded. Please contact support.'};}return{success:true,account:map(data as Row)};}
-export async function getLoggedInAccount():Promise<Account|null>{const{data:u,error:ue}=await supabase.auth.getUser();if(ue||!u.user)return null;const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',u.user.id).single();return error||!data?null:map(data as Row);}
-export async function clearUserSession():Promise<void>{const{error}=await supabase.auth.signOut();if(error)throw error;}
-export async function getAccounts():Promise<Account[]>{const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').order('created_at',{ascending:false});if(error)throw error;return(data??[]).map(r=>map(r as Row));}
-export async function updateAccount(id:string,name:string,username:string):Promise<void>{const n=name.trim(),u=username.trim().toLowerCase();if(!n)throw new Error('Name is required.');const e=validateUsername(u);if(e)throw new Error(e);const{error}=await supabase.from('profiles').update({name:n,username:u,updated_at:new Date().toISOString()}).eq('id',id);if(error)throw error;}
-
-async function getFunctionError(error: unknown): Promise<Error> {
-  const fallback = error instanceof Error ? error.message : 'The server rejected the request.';
-  const response = (error as { context?: Response } | null)?.context;
-  if (response) {
-    try {
-      const payload = await response.clone().json();
-      if (typeof payload?.error === 'string' && payload.error.trim()) {
-        return new Error(payload.error);
-      }
-      if (typeof payload?.message === 'string' && payload.message.trim()) {
-        return new Error(payload.message);
-      }
-    } catch {
-      // Keep the original error if the response is not JSON.
-    }
-    return new Error(`${fallback} (HTTP ${response.status})`);
-  }
-  return new Error(fallback);
+export async function loginAccount(email:string,password:string):Promise<LoginResult>{
+ if(!email.trim()||!password)return{success:false,message:'Enter your email and password.'};
+ const{data:authData,error:authError}=await supabase.auth.signInWithPassword({email:email.trim(),password});
+ if(authError)return{success:false,message:authError.message};
+ const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',authData.user.id).single();
+ if(error||!data){await supabase.auth.signOut();return{success:false,message:'Your profile could not be loaded. Please contact support.'};}
+ const account=map(data as Row); await cacheCurrentAccount(toLocal(account)); return{success:true,account};
 }
-
-export async function createAdminAccount(name:string,email:string,username:string,password:string):Promise<void>{
-  const n=name.trim(),e=email.trim().toLowerCase(),u=username.trim().toLowerCase();
-  if(!n)throw new Error('Name is required.');
-  const ve=validateUsername(u);if(ve)throw new Error(ve);
-  const vp=validatePassword(password);if(vp)throw new Error(vp);
-  const{data,error}=await supabase.functions.invoke('admin-accounts',{body:{action:'create',name:n,email:e,username:u,password}});
-  if(error)throw await getFunctionError(error);if(data?.error)throw new Error(data.error);
+export async function getLoggedInAccount():Promise<Account|null>{
+ try {
+  const{data:u,error:ue}=await supabase.auth.getUser();
+  if(!ue&&u.user){
+   const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',u.user.id).single();
+   if(!error&&data){const a=map(data as Row);await cacheCurrentAccount(toLocal(a));return a;}
+  }
+ } catch { /* Offline: use the last profile saved after a successful login. */ }
+ const cached=await getCachedCurrentAccount(); return cached?{id:cached.id,name:cached.name,email:cached.email,username:cached.username,accountType:cached.accountType}:null;
+}
+export async function clearUserSession():Promise<void>{
+ await clearCachedCurrentAccount();
+ const{error}=await supabase.auth.signOut();
+ if(error)throw error;
+}
+export async function getAccounts():Promise<Account[]>{
+ const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').order('created_at',{ascending:false});
+ if(error)throw error;
+ const accounts=(data??[]).map(r=>map(r as Row));
+ const {saveLocalAccounts}=await import('./offline'); await saveLocalAccounts(accounts);
+ return accounts;
+}
+async function getFunctionError(error: unknown): Promise<Error> {
+ const fallback=error instanceof Error?error.message:'The server rejected the request.';
+ const response=(error as {context?:Response}|null)?.context;
+ if(response){try{const payload=await response.clone().json();if(typeof payload?.error==='string'&&payload.error.trim())return new Error(payload.error);if(typeof payload?.message==='string'&&payload.message.trim())return new Error(payload.message);}catch{}return new Error(`${fallback} (HTTP ${response.status})`);}
+ return new Error(fallback);
+}
+export async function createAdminAccount(name:string,email:string,username:string,password:string):Promise<string>{
+ const n=name.trim(),e=email.trim().toLowerCase(),u=username.trim().toLowerCase();
+ if(!n)throw new Error('Name is required.');
+ const ve=validateUsername(u);if(ve)throw new Error(ve);
+ const vp=validatePassword(password);if(vp)throw new Error(vp);
+ const{data,error}=await supabase.functions.invoke('admin-accounts',{body:{action:'create',name:n,email:e,username:u,password}});
+ if(error)throw await getFunctionError(error);if(data?.error)throw new Error(data.error);
+ if(!data?.id)throw new Error('The server did not return the created account ID.');
+ return String(data.id);
+}
+export async function updateAdminAccount(id:string,name:string,username:string):Promise<void>{
+ const n=name.trim(),u=username.trim().toLowerCase();if(!n)throw new Error('Name is required.');
+ const ve=validateUsername(u);if(ve)throw new Error(ve);
+ const{data,error}=await supabase.functions.invoke('admin-accounts',{body:{action:'update',id,name:n,username:u}});
+ if(error)throw await getFunctionError(error);if(data?.error)throw new Error(data.error);
 }
 export async function deleteAdminAccount(id:string):Promise<void>{
-  const{data,error}=await supabase.functions.invoke('admin-accounts',{body:{action:'delete',id}});
-  if(error)throw await getFunctionError(error);if(data?.error)throw new Error(data.error);
+ const{data,error}=await supabase.functions.invoke('admin-accounts',{body:{action:'delete',id}});
+ if(error)throw await getFunctionError(error);if(data?.error)throw new Error(data.error);
 }
