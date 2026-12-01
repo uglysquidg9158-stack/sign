@@ -29,8 +29,11 @@ export default function List(){
    if(!me){router.replace('/signIn');return;}
    setCurrentAccountId(me.id);setIsAdmin(me.accountType==='admin');
    const cached=await getLocalAccounts();setAccounts(cached);
-   try{setAccounts(await getAccounts());}
-   catch(e){console.log('Showing locally saved accounts while offline:',e);}
+   try{
+    await getAccounts();
+    // Reload the local cache so pending offline changes remain visible beside server accounts.
+    setAccounts(await getLocalAccounts());
+   }catch(e){console.log('Showing locally saved accounts while offline:',e);}
   }catch(e){console.error(e);Alert.alert('Error','Could not load accounts.');}
   finally{setLoading(false);}
  },[]);
@@ -119,7 +122,7 @@ export default function List(){
    {loading?<Text style={styles.emptyText}>Loading accounts...</Text>:filtered.length===0?<Text style={styles.emptyText}>No accounts found.</Text>:filtered.map(a=>
     <TouchableOpacity key={a.id} style={styles.accountCard} activeOpacity={.9} onPress={()=>setExpandedId(expandedId===a.id?null:a.id)}>
      <View style={styles.accountInfo}>
-      <View style={styles.nameRoleRow}><Text style={styles.accountName}>{a.name}</Text><View style={[styles.roleBadge,a.accountType==='admin'?styles.adminBadge:styles.userBadge]}><Text style={styles.roleText}>{a.accountType.toUpperCase()}</Text></View></View>
+      <View style={styles.nameRoleRow}><Text style={styles.accountName}>{a.name}</Text><View style={styles.badgesRow}><View style={[styles.roleBadge,a.accountType==='admin'?styles.adminBadge:styles.userBadge]}><Text style={styles.roleText}>{a.accountType.toUpperCase()}</Text></View><View style={[styles.statusBadge,a.pending===1?styles.offlineBadge:styles.onlineBadge]}><Text style={[styles.statusText,a.pending===1?styles.offlineText:styles.onlineText]}>{a.pending===1?'OFFLINE':'ONLINE'}</Text></View></View></View>
       <Text style={styles.accountEmail}>{a.email}</Text><Text style={styles.accountUsername}>@{a.username}</Text>
      </View>
      {isAdmin&&expandedId===a.id&&<View style={styles.actions}>
@@ -243,11 +246,29 @@ const styles = StyleSheet.create({
         marginTop: 4
     },
 
+    badgesRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+
     roleBadge: {
         paddingVertical: 5,
         paddingHorizontal: 9,
         borderRadius: 6,
     },
+
+    statusBadge: {
+        paddingVertical: 5,
+        paddingHorizontal: 8,
+        borderRadius: 6,
+    },
+
+    onlineBadge: { backgroundColor: '#dcfce7' },
+    offlineBadge: { backgroundColor: '#ffedd5' },
+    statusText: { fontSize: 10, fontWeight: 'bold' },
+    onlineText: { color: '#166534' },
+    offlineText: { color: '#9a3412' },
 
     adminBadge: {
         backgroundColor: '#161616'
