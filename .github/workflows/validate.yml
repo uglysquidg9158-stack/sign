@@ -37,3 +37,5 @@ jobs:
         run: npm ci
       - name: TypeScript check
         run: npx tsc --noEmit
+      - name: Expo dependency and configuration check
+        run: npx expo-doctor
