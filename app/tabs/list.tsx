@@ -30,8 +30,15 @@ export default function List(){
    if(!me){router.replace('/signIn');return;}
    setCurrentAccountId(me.id);setIsAdmin(me.accountType==='admin');
    const cached=await getLocalAccounts();setAccounts(cached);
-   try{setAccounts(await getAccounts());}
-   catch(e){console.log('Showing locally saved accounts while offline:',e);}
+   try{
+    const remote=await getAccounts();
+    const local=await getLocalAccounts();
+    const localById=new Map(local.map(account=>[account.id,account]));
+    const merged=remote.map(account=>({...account,pending:localById.get(account.id)?.pending??0}));
+    const remoteIds=new Set(remote.map(account=>account.id));
+    for(const account of local){if(account.pending===1&&!remoteIds.has(account.id))merged.push(account);}
+    setAccounts(merged);
+   }catch(e){console.log('Showing locally saved accounts while offline:',e);}
   }catch(e){console.error(e);Alert.alert('Error','Could not load accounts.');}
   finally{setLoading(false);}
  },[]);
@@ -127,7 +134,7 @@ export default function List(){
    {loading?<Text style={styles.emptyText}>Loading accounts...</Text>:filtered.length===0?<Text style={styles.emptyText}>No accounts found.</Text>:filtered.map(a=>
     <TouchableOpacity key={a.id} style={styles.accountCard} activeOpacity={.9} onPress={()=>setExpandedId(expandedId===a.id?null:a.id)}>
      <View style={styles.accountInfo}>
-      <View style={styles.nameRoleRow}><Text style={styles.accountName}>{a.name}</Text><View style={[styles.roleBadge,a.accountType==='admin'?styles.adminBadge:styles.userBadge]}><Text style={styles.roleText}>{a.accountType.toUpperCase()}</Text></View></View>
+      <View style={styles.nameRoleRow}><Text style={styles.accountName}>{a.name}</Text><View style={styles.badgeGroup}>{a.pending===1&&<View style={styles.pendingBadge}><Text style={styles.pendingText}>NOT SYNCED</Text></View>}<View style={[styles.roleBadge,a.accountType==='admin'?styles.adminBadge:styles.userBadge]}><Text style={styles.roleText}>{a.accountType.toUpperCase()}</Text></View></View></View>
       <Text style={styles.accountEmail}>{a.email}</Text><Text style={styles.accountUsername}>@{a.username}</Text>
      </View>
      {isAdmin&&expandedId===a.id&&<View style={styles.actions}>
@@ -259,6 +266,10 @@ const styles = StyleSheet.create({
         color: '#284686',
         marginTop: 4
     },
+
+    badgeGroup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    pendingBadge: { backgroundColor: '#fef3c7', paddingVertical: 5, paddingHorizontal: 7, borderRadius: 6 },
+    pendingText: { color: '#92400e', fontSize: 10, fontWeight: 'bold' },
 
     roleBadge: {
         paddingVertical: 5,
