@@ -101,6 +101,7 @@ export default function List(){
      await addLog(currentAccountId||'', 'Account deleted', `${a.name} (${a.email}) deleted${synced?'':' offline; awaiting sync'}.`);
      setExpandedId(null);setAccounts(current=>current.filter(item=>item.id!==a.id));
      Alert.alert('Deleted',synced?'Account deleted.':'Account removed on this device. Server deletion is pending sync.');
+     if(synced)await loadAccounts();
     }catch(e:any){Alert.alert('Error',e?.message||'Could not delete account.');}
    }}
   ]);
