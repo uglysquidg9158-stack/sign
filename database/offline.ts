@@ -19,7 +19,8 @@ async function db() {
     const value = await SQLite.openDatabaseAsync('sign-offline.db');
     await value.execAsync(`
       PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS app_cache (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n      CREATE TABLE IF NOT EXISTS local_accounts (
+      CREATE TABLE IF NOT EXISTS app_cache (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS local_accounts (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL,
         username TEXT NOT NULL, account_type TEXT NOT NULL, pending INTEGER NOT NULL DEFAULT 0
       );
@@ -148,7 +149,10 @@ export async function finishCreate(tempId: string, serverId: string) {
   const d = await db();
   await d.runAsync('UPDATE local_accounts SET id=?,pending=0 WHERE id=?',serverId,tempId);
 }
-export async function finishDelete(id: string) {\n  await (await db()).runAsync('DELETE FROM local_accounts WHERE id=?',id);\n}\nexport async function markAccountSynced(id: string) {
+export async function finishDelete(id: string) {
+  await (await db()).runAsync('DELETE FROM local_accounts WHERE id=?',id);
+}
+export async function markAccountSynced(id: string) {
   await (await db()).runAsync('UPDATE local_accounts SET pending=0 WHERE id=?',id);
 }
 export { localId };
