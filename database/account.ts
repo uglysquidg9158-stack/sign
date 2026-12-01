@@ -70,7 +70,7 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
  const account=map(data as Row);
  // SQLite caching is useful for later offline access, but it should not delay
  // a login that Supabase has already approved.
- void cacheCurrentAccount(toLocal(account)).catch(error=>console.warn('Could not cache signed-in account:',error));
+ await cacheCurrentAccount(toLocal(account));
  // Save the offline verifier in the background. The server has already authenticated
  // the user, so password derivation must not delay navigation into the app.
  void saveOfflineLogin(normalizedEmail,password,account).catch(error=>{
@@ -80,13 +80,21 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
 }
 export async function getLoggedInAccount():Promise<Account|null>{
  try {
-  const{data:u,error:ue}=await supabase.auth.getUser();
-  if(!ue&&u.user){
-   const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',u.user.id).single();
-   if(!error&&data){const a=map(data as Row);await cacheCurrentAccount(toLocal(a));return a;}
+  // getSession reads the locally stored session. The login flow has already
+  // authenticated online and cached this user's profile, so avoid another
+  // network getUser() + profiles query during the immediate screen transition.
+  const{data,error}=await supabase.auth.getSession();
+  if(!error&&data.session?.user){
+   const cached=await getCachedCurrentAccount();
+   if(cached?.id===data.session.user.id){
+    return{id:cached.id,name:cached.name,email:cached.email,username:cached.username,accountType:cached.accountType};
+   }
+   const{data:profile,error:profileError}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',data.session.user.id).single();
+   if(!profileError&&profile){const account=map(profile as Row);await cacheCurrentAccount(toLocal(account));return account;}
   }
  } catch { /* Offline: use the last profile saved after a successful login. */ }
- const cached=await getCachedCurrentAccount(); return cached?{id:cached.id,name:cached.name,email:cached.email,username:cached.username,accountType:cached.accountType}:null;
+ const cached=await getCachedCurrentAccount();
+ return cached?{id:cached.id,name:cached.name,email:cached.email,username:cached.username,accountType:cached.accountType}:null;
 }
 export async function clearUserSession():Promise<void>{
  const{error}=await supabase.auth.signOut({scope:'local'});
