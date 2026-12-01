@@ -48,7 +48,7 @@ export default function List(){
   if(!name.trim()||!username.trim()){setSaveMessage('Fill in the name and username fields.');setSaveMessageType('error');return;}
   const usernameError=validateUsername(username);
   if(usernameError){setSaveMessage(usernameError);setSaveMessageType('error');return;}
-  if(!editingId&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())){setSaveMessage('Enter a valid email address.');setSaveMessageType('error');return;}
+  if(!editingId&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())){setSaveMessage('Enter a valid email address.');setSaveMessageType('error');return;}
   try{
    setSaving(true);
    const online=await isServerReachable();
