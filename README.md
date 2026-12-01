@@ -14,6 +14,20 @@ Expo Router / React Native app with Supabase authentication and SQLite-backed of
 
 A user must sign in successfully at least once while online before the app can use that cached session offline. Account administration still requires a valid administrator session when queued changes reach Supabase.
 
+## Download an Android APK from GitHub
+
+Every push to `feature/supabase-migration` starts the **Build Android APK** workflow. You can also start one manually:
+
+1. Open the repository's **Actions** tab.
+2. Select **Build Android APK**.
+3. Open the latest successful run.
+4. Under **Artifacts**, download `SIGN-android-apk`.
+5. Extract the downloaded ZIP and install `app-debug.apk` on your Android device. If Android asks, allow installs from that source.
+
+The workflow builds a debug-signed APK, so it can be installed directly for testing without an EAS token or signing secrets. The artifact is retained by GitHub for 30 days. This is separate from the TypeScript validation workflow: a successful validation run does not itself produce an APK.
+
+The build uses the Supabase URL and publishable key in `.env.example` by default. If these change, set the repository Actions variables `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` under **Settings → Secrets and variables → Actions → Variables**.
+
 ## Android APK
 
 1. Install dependencies with `npm install`.
