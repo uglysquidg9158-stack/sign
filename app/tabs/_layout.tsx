@@ -30,6 +30,20 @@ export default function TabLayout() {
             />
 
             <Tabs.Screen
+                name="logs"
+                options={{
+                    title: 'Logs',
+                    tabBarIcon: ({ focused, size }) => (
+                        <Ionicons
+                            name="document-text-outline"
+                            size={size}
+                            color={focused ? '#000000' : '#575757'}
+                        />
+                    ),
+                }}
+            />
+
+            <Tabs.Screen
                 name="profile"
                 options={{
                     title: 'Profile',
