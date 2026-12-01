@@ -20,6 +20,7 @@ export default function List(){
  const[saveMessage,setSaveMessage]=useState('');
  const[saveMessageType,setSaveMessageType]=useState<'error'|'success'|''>('');
  const[isAdmin,setIsAdmin]=useState(false);
+ const[connectionStatus,setConnectionStatus]=useState<'online'|'offline'|'checking'>('checking');
  const[currentAccountId,setCurrentAccountId]=useState<string|null>(null);
  const fishy=require('../../assets/fhead.png');
 
@@ -29,15 +30,18 @@ export default function List(){
    if(!me){router.replace('/signIn');return;}
    setCurrentAccountId(me.id);setIsAdmin(me.accountType==='admin');
    const cached=await getLocalAccounts();setAccounts(cached);
-   try{
-    await getAccounts();
-    // Reload the local cache so pending offline changes remain visible beside server accounts.
-    setAccounts(await getLocalAccounts());
-   }catch(e){console.log('Showing locally saved accounts while offline:',e);}
+   try{setAccounts(await getAccounts());}
+   catch(e){console.log('Showing locally saved accounts while offline:',e);}
   }catch(e){console.error(e);Alert.alert('Error','Could not load accounts.');}
   finally{setLoading(false);}
  },[]);
- useFocusEffect(useCallback(()=>{loadAccounts();},[loadAccounts]));
+ const checkConnection=useCallback(async()=>{setConnectionStatus(await isServerReachable()?'online':'offline');},[]);
+ useFocusEffect(useCallback(()=>{
+  loadAccounts();
+  checkConnection();
+  const interval=setInterval(checkConnection,15000);
+  return()=>clearInterval(interval);
+ },[loadAccounts,checkConnection]));
 
  function openCreateModal(){
   setEditingId(null);setName('');setEmail('');setUsername('');setPassword('');setSaveMessage('');setSaveMessageType('');setModalVisible(true);
@@ -113,8 +117,9 @@ export default function List(){
  return <View style={styles.container}>
   <View style={styles.headerContainer}>
    <Image source={fishy} style={{position:'absolute',width:Math.min(width*.4,220),height:Math.min(width*.35,190),right:0,top:-width*.05,zIndex:0}} resizeMode="contain"/>
-   <View style={styles.header}><Text style={styles.title}>My Accounts</Text><Text style={styles.subtitle}>{isAdmin?'Manage registered accounts':'Your account'}</Text></View>
+   <View style={styles.header}><Text style={styles.title}>My Accounts</Text><Text style={styles.subtitle}>{isAdmin?'Manage registered accounts':'Your account'}</Text><View style={styles.connectionRow}><View style={[styles.connectionDot,connectionStatus==='online'?styles.onlineDot:connectionStatus==='offline'?styles.offlineDot:styles.checkingDot]}/><Text style={styles.connectionText}>Signed-in account: {connectionStatus==='checking'?'Checking…':connectionStatus==='online'?'Online':'Offline'}</Text></View></View>
   </View>
+  <TouchableOpacity style={styles.syncLink} onPress={()=>router.push('/tabs/logs')}><Text style={styles.syncLinkText}>↻ Sync / View Sync Status</Text></TouchableOpacity>
   <TextInput style={styles.search} placeholder="Search accounts..." placeholderTextColor="#94A3B8" value={search} onChangeText={setSearch}/>
   {isAdmin&&<TouchableOpacity style={styles.addButton} onPress={openCreateModal}><Text style={styles.addButtonText}>+ Create Account</Text></TouchableOpacity>}
   <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Saved Accounts</Text><Text style={styles.count}>{accounts.length} accounts</Text></View>
@@ -122,7 +127,7 @@ export default function List(){
    {loading?<Text style={styles.emptyText}>Loading accounts...</Text>:filtered.length===0?<Text style={styles.emptyText}>No accounts found.</Text>:filtered.map(a=>
     <TouchableOpacity key={a.id} style={styles.accountCard} activeOpacity={.9} onPress={()=>setExpandedId(expandedId===a.id?null:a.id)}>
      <View style={styles.accountInfo}>
-      <View style={styles.nameRoleRow}><Text style={styles.accountName}>{a.name}</Text><View style={styles.badgesRow}><View style={[styles.roleBadge,a.accountType==='admin'?styles.adminBadge:styles.userBadge]}><Text style={styles.roleText}>{a.accountType.toUpperCase()}</Text></View><View style={[styles.statusBadge,a.pending===1?styles.offlineBadge:styles.onlineBadge]}><Text style={[styles.statusText,a.pending===1?styles.offlineText:styles.onlineText]}>{a.pending===1?'OFFLINE':'ONLINE'}</Text></View></View></View>
+      <View style={styles.nameRoleRow}><Text style={styles.accountName}>{a.name}</Text><View style={[styles.roleBadge,a.accountType==='admin'?styles.adminBadge:styles.userBadge]}><Text style={styles.roleText}>{a.accountType.toUpperCase()}</Text></View></View>
       <Text style={styles.accountEmail}>{a.email}</Text><Text style={styles.accountUsername}>@{a.username}</Text>
      </View>
      {isAdmin&&expandedId===a.id&&<View style={styles.actions}>
@@ -170,6 +175,15 @@ const styles = StyleSheet.create({
     header: {
         zIndex: 1,
     },
+
+    connectionRow: { flexDirection: 'row', alignItems: 'center', marginTop: 9, gap: 7 },
+    connectionDot: { width: 9, height: 9, borderRadius: 5 },
+    onlineDot: { backgroundColor: '#16a34a' },
+    offlineDot: { backgroundColor: '#dc2626' },
+    checkingDot: { backgroundColor: '#d97706' },
+    connectionText: { color: '#3c3d3f', fontSize: 12, fontWeight: '600' },
+    syncLink: { alignSelf: 'flex-end', marginBottom: 8, paddingVertical: 7, paddingHorizontal: 10 },
+    syncLinkText: { color: '#164996', fontWeight: 'bold', fontSize: 13 },
 
     title: {
         color: '#4b5052',
@@ -246,29 +260,12 @@ const styles = StyleSheet.create({
         marginTop: 4
     },
 
-    badgesRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-    },
-
     roleBadge: {
         paddingVertical: 5,
         paddingHorizontal: 9,
         borderRadius: 6,
     },
 
-    statusBadge: {
-        paddingVertical: 5,
-        paddingHorizontal: 8,
-        borderRadius: 6,
-    },
-
-    onlineBadge: { backgroundColor: '#dcfce7' },
-    offlineBadge: { backgroundColor: '#ffedd5' },
-    statusText: { fontSize: 10, fontWeight: 'bold' },
-    onlineText: { color: '#166534' },
-    offlineText: { color: '#9a3412' },
 
     adminBadge: {
         backgroundColor: '#161616'
