@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/supabase-migration
+      - try
   pull_request:
     branches:
       - feature/supabase-migration
