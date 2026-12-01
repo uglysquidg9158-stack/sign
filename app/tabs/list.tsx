@@ -1,7 +1,8 @@
 import React,{useEffect,useState}from'react';
 import{View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions}from'react-native';
 import{router}from'expo-router';
-import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable}from'../../database/account';\nimport{addLog,getLocalAccounts,queueCreate,queueUpdate,queueDelete,localId}from'../../database/offline';
+import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable}from'../../database/account';
+import{addLog,getLocalAccounts,queueCreate,queueUpdate,queueDelete,localId}from'../../database/offline';
 
 export default function List(){
  const{width}=useWindowDimensions();
