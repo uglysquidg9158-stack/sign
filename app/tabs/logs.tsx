@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import { getLoggedInAccount, createAdminAccount, updateAdminAccount, deleteAdminAccount } from '../../database/account';
-import { addLog, finishCreate, finishOperation, getPendingOperations, getUnsyncedLogs, markAccountSynced, markLogsSynced, readLogs, setOperationError, type ActivityLog, type PendingOperation } from '../../database/offline';
+import { addLog, finishCreate, finishDelete, finishOperation, getPendingOperations, getUnsyncedLogs, markAccountSynced, markLogsSynced, readLogs, setOperationError, type ActivityLog, type PendingOperation } from '../../database/offline';
 
 export default function Logs() {
   const [logs,setLogs]=useState<ActivityLog[]>([]);
@@ -49,7 +49,7 @@ export default function Logs() {
             await updateAdminAccount(op.record_id,payload.name,payload.username);
             await markAccountSynced(op.record_id);
           }else{
-            await deleteAdminAccount(op.record_id);
+            await deleteAdminAccount(op.record_id);\n            await finishDelete(op.record_id);
           }
           await finishOperation(op.id);completed++;
         }catch(error:any){
