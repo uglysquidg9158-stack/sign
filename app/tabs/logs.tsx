@@ -34,7 +34,8 @@ export default function Logs() {
       if(authError)throw authError;
 
       const operations=await getPendingOperations();
-      let completed=0;\n      let blocked=false;
+      let completed=0;
+      let blocked=false;
       for(const op of operations){
         try{
           const payload=JSON.parse(op.payload);
@@ -55,6 +56,7 @@ export default function Logs() {
           const message=error?.message||'Synchronization failed.';
           await setOperationError(op.id,message);
           setStatus(`Sync paused: ${message}`);
+          blocked=true;
           break; // Keep later changes queued until this operation succeeds.
         }
       }
@@ -78,7 +80,9 @@ export default function Logs() {
         if(error)throw error;
         await markLogsSynced(latest.map(log=>log.id));
       }
-      setStatus(blocked?\n        `Sync partially completed. ${completed} account change(s) uploaded; remaining changes are still queued.`:\n        `Sync finished. ${completed} account change(s) uploaded.`);
+      setStatus(blocked?
+        `Sync partially completed. ${completed} account change(s) uploaded; remaining changes are still queued.`:
+        `Sync finished. ${completed} account change(s) uploaded.`);
     }catch(error:any){
       setStatus(error?.message||'Could not synchronize. Your local changes are still saved.');
     }finally{
