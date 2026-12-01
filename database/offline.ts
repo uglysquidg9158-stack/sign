@@ -109,13 +109,13 @@ export async function queueUpdate(id: string, name: string, username: string, us
   const d = await db();
   await d.runAsync('UPDATE local_accounts SET name=?,username=?,pending=1 WHERE id=?',name,username,id);
   const create = await d.getFirstAsync<{id:number;payload:string}>(
-    "SELECT id,payload FROM pending_operations WHERE action='create' AND record_id=? AND user_id=?",id);
+    "SELECT id,payload FROM pending_operations WHERE action='create' AND record_id=? AND user_id=?",id,userId);
   if (create) {
     const payload = JSON.parse(create.payload); payload.name=name; payload.username=username;
     await d.runAsync('UPDATE pending_operations SET payload=? WHERE id=?',JSON.stringify(payload),create.id);
   } else {
     const existing = await d.getFirstAsync<{id:number}>(
-      "SELECT id FROM pending_operations WHERE action='update' AND record_id=? AND user_id=?",id);
+      "SELECT id FROM pending_operations WHERE action='update' AND record_id=? AND user_id=?",id,userId);
     if (existing) await d.runAsync('UPDATE pending_operations SET payload=?,last_error=NULL WHERE id=?',
       JSON.stringify({name,username}),existing.id);
     else await d.runAsync('INSERT INTO pending_operations (user_id,action,record_id,payload,created_at) VALUES (?,?,?,?,?)',
