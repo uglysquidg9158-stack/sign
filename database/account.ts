@@ -29,9 +29,9 @@ export async function getLoggedInAccount():Promise<Account|null>{
  const cached=await getCachedCurrentAccount(); return cached?{id:cached.id,name:cached.name,email:cached.email,username:cached.username,accountType:cached.accountType}:null;
 }
 export async function clearUserSession():Promise<void>{
- await clearCachedCurrentAccount();
- const{error}=await supabase.auth.signOut();
+ const{error}=await supabase.auth.signOut({scope:'local'});
  if(error)throw error;
+ await clearCachedCurrentAccount();
 }
 export async function getAccounts():Promise<Account[]>{
  const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').order('created_at',{ascending:false});
