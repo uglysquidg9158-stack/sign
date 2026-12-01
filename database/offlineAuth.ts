@@ -27,7 +27,7 @@ async function deriveVerifier(password: string, salt: Uint8Array): Promise<Uint8
   return pbkdf2Async(sha256, utf8ToBytes(password), salt, {
     c: PBKDF2_ITERATIONS,
     dkLen: 32,
-    asyncTick: 10,
+    asyncTick: 25,
   });
 }
 
