@@ -32,21 +32,19 @@ async function offlineLogin(email:string,password:string):Promise<LoginResult>{
 export async function loginAccount(email:string,password:string):Promise<LoginResult>{
  const normalizedEmail=email.trim();
  if(!normalizedEmail||!password)return{success:false,message:'Enter your email and password.'};
- let authData;
- let authError;
+ let authUserId: string;
  try{
   const response=await supabase.auth.signInWithPassword({email:normalizedEmail,password});
-  authData=response.data;
-  authError=response.error;
+  if(response.error){
+   if(isNetworkFailure(response.error))return offlineLogin(normalizedEmail,password);
+   return{success:false,message:response.error.message};
+  }
+  authUserId=response.data.user.id;
  }catch(error){
   if(isNetworkFailure(error))return offlineLogin(normalizedEmail,password);
   return{success:false,message:error instanceof Error?error.message:'Login could not be completed.'};
  }
- if(authError){
-  if(isNetworkFailure(authError))return offlineLogin(normalizedEmail,password);
-  return{success:false,message:authError.message};
- }
- const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',authData.user.id).single();
+ const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',authUserId).single();
  if(error||!data){
   if(error&&isNetworkFailure(error)){
    const cached=await offlineLogin(normalizedEmail,password);
