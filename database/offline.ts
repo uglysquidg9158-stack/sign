@@ -9,7 +9,7 @@ export type ActivityLog = {
   details: string; created_at: string; synced: number;
 };
 export type PendingOperation = {
-  id: number; action: 'create' | 'update' | 'delete'; record_id: string;
+  id: number; user_id: string; action: 'create' | 'update' | 'delete'; record_id: string;
   payload: string; created_at: string; last_error: string | null;
 };
 
@@ -29,7 +29,7 @@ async function db() {
         created_at TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS pending_operations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL,
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL DEFAULT '', action TEXT NOT NULL,
         record_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL,
         last_error TEXT
       );
@@ -38,6 +38,8 @@ async function db() {
     const columns = await value.getAllAsync<{name:string}>('PRAGMA table_info(activity_logs)');
     if (!columns.some(c => c.name === 'client_id')) await value.execAsync("ALTER TABLE activity_logs ADD COLUMN client_id TEXT NOT NULL DEFAULT ''");
     if (!columns.some(c => c.name === 'user_id')) await value.execAsync("ALTER TABLE activity_logs ADD COLUMN user_id TEXT NOT NULL DEFAULT ''");
+    const operationColumns = await value.getAllAsync<{name:string}>('PRAGMA table_info(pending_operations)');
+    if (!operationColumns.some(c => c.name === 'user_id')) await value.execAsync("ALTER TABLE pending_operations ADD COLUMN user_id TEXT NOT NULL DEFAULT ''");
     return value;
   })();
   return database;
@@ -96,45 +98,45 @@ export async function getLocalAccounts(): Promise<LocalAccount[]> {
     'SELECT id,name,email,username,account_type AS accountType,pending FROM local_accounts ORDER BY name COLLATE NOCASE'
   );
 }
-export async function queueCreate(account: LocalAccount) {
+export async function queueCreate(account: LocalAccount, userId: string) {
   const d = await db();
   await d.runAsync('INSERT INTO local_accounts (id,name,email,username,account_type,pending) VALUES (?,?,?,?,?,1)',
     account.id,account.name,account.email,account.username,account.accountType);
-  await d.runAsync('INSERT INTO pending_operations (action,record_id,payload,created_at) VALUES (?,?,?,?)',
-    'create',account.id,JSON.stringify({...account,syncOperationId:localId()}),new Date().toISOString());
+  await d.runAsync('INSERT INTO pending_operations (user_id,action,record_id,payload,created_at) VALUES (?,?,?,?,?)',
+    userId,'create',account.id,JSON.stringify({...account,syncOperationId:localId()}),new Date().toISOString());
 }
-export async function queueUpdate(id: string, name: string, username: string) {
+export async function queueUpdate(id: string, name: string, username: string, userId: string) {
   const d = await db();
   await d.runAsync('UPDATE local_accounts SET name=?,username=?,pending=1 WHERE id=?',name,username,id);
   const create = await d.getFirstAsync<{id:number;payload:string}>(
-    "SELECT id,payload FROM pending_operations WHERE action='create' AND record_id=?",id);
+    "SELECT id,payload FROM pending_operations WHERE action='create' AND record_id=? AND user_id=?",id);
   if (create) {
     const payload = JSON.parse(create.payload); payload.name=name; payload.username=username;
     await d.runAsync('UPDATE pending_operations SET payload=? WHERE id=?',JSON.stringify(payload),create.id);
   } else {
     const existing = await d.getFirstAsync<{id:number}>(
-      "SELECT id FROM pending_operations WHERE action='update' AND record_id=?",id);
+      "SELECT id FROM pending_operations WHERE action='update' AND record_id=? AND user_id=?",id);
     if (existing) await d.runAsync('UPDATE pending_operations SET payload=?,last_error=NULL WHERE id=?',
       JSON.stringify({name,username}),existing.id);
-    else await d.runAsync('INSERT INTO pending_operations (action,record_id,payload,created_at) VALUES (?,?,?,?)',
-      'update',id,JSON.stringify({name,username}),new Date().toISOString());
+    else await d.runAsync('INSERT INTO pending_operations (user_id,action,record_id,payload,created_at) VALUES (?,?,?,?,?)',
+      userId,'update',id,JSON.stringify({name,username}),new Date().toISOString());
   }
 }
-export async function queueDelete(id: string) {
+export async function queueDelete(id: string, userId: string) {
   const d = await db();
   const create = await d.getFirstAsync<{id:number}>(
-    "SELECT id FROM pending_operations WHERE action='create' AND record_id=?",id);
+    "SELECT id FROM pending_operations WHERE action='create' AND record_id=? AND user_id=?",id,userId);
   if (create) {
-    await d.runAsync('DELETE FROM pending_operations WHERE record_id=?',id);
+    await d.runAsync('DELETE FROM pending_operations WHERE record_id=? AND user_id=?',id,userId);
     await d.runAsync('DELETE FROM local_accounts WHERE id=?',id);
   } else {
     await d.runAsync('DELETE FROM local_accounts WHERE id=?',id);
-    await d.runAsync('INSERT INTO pending_operations (action,record_id,payload,created_at) VALUES (?,?,?,?)',
-      'delete',id,'{}',new Date().toISOString());
+    await d.runAsync('INSERT INTO pending_operations (user_id,action,record_id,payload,created_at) VALUES (?,?,?,?,?)',
+      userId,'delete',id,'{}',new Date().toISOString());
   }
 }
-export async function getPendingOperations(): Promise<PendingOperation[]> {
-  return await (await db()).getAllAsync<PendingOperation>('SELECT * FROM pending_operations ORDER BY id ASC');
+export async function getPendingOperations(userId: string): Promise<PendingOperation[]> {
+  return await (await db()).getAllAsync<PendingOperation>('SELECT * FROM pending_operations WHERE user_id=? ORDER BY id ASC',userId);
 }
 export async function setOperationError(id: number, message: string) {
   await (await db()).runAsync('UPDATE pending_operations SET last_error=? WHERE id=?',message,id);
