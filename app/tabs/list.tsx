@@ -1,5 +1,5 @@
 import React,{useCallback,useState}from'react';
-import{View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions}from'react-native';
+import{View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions,KeyboardAvoidingView,Platform}from'react-native';
 import{router,useFocusEffect}from'expo-router';
 import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable,validateUsername}from'../../database/account';
 import{addLog,getLocalAccounts,queueCreate,queueUpdate,queueDelete,localId}from'../../database/offline';
@@ -129,10 +129,11 @@ export default function List(){
     </TouchableOpacity>
    )}
   </ScrollView>
-  <Modal visible={modalVisible} transparent animationType="slide" onRequestClose={()=>setModalVisible(false)}>
+  <Modal visible={modalVisible} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={()=>setModalVisible(false)}>
+   <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS==='ios'?'padding':'height'} keyboardVerticalOffset={0}>
    <View style={styles.modalBackground}><View style={styles.modalContent}>
     <Text style={styles.modalTitle}>{editingId?'Edit Account':'Create Account'}</Text>
-    <ScrollView keyboardShouldPersistTaps="handled">
+    <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator contentContainerStyle={styles.modalScrollContent}>
      <TextInput style={styles.input} placeholder="Full name" placeholderTextColor="#555" value={name} onChangeText={setName}/>
      <TextInput style={[styles.input,editingId?{opacity:.65}:null]} placeholder="Email" placeholderTextColor="#555" value={email} onChangeText={setEmail} editable={!editingId} autoCapitalize="none" keyboardType="email-address"/>
      <TextInput style={styles.input} placeholder="Username" placeholderTextColor="#555" value={username} onChangeText={setUsername} autoCapitalize="none"/>
@@ -142,6 +143,7 @@ export default function List(){
      <TouchableOpacity style={styles.cancelButton} onPress={()=>setModalVisible(false)} disabled={saving}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
     </ScrollView>
    </View></View>
+   </KeyboardAvoidingView>
   </Modal>
  </View>;
 }
@@ -307,6 +309,11 @@ const styles = StyleSheet.create({
         fontSize: 16
     },
 
+    modalKeyboard: {
+        flex: 1,
+        justifyContent: 'center',
+    },
+
     modalBackground: {
         flex: 1,
         backgroundColor: 'rgba(0,0,0,0.7)',
@@ -319,6 +326,10 @@ const styles = StyleSheet.create({
         borderRadius: 16,
         padding: 22,
         maxHeight: '85%'
+    },
+
+    modalScrollContent: {
+        paddingBottom: 12,
     },
 
     modalTitle: {
