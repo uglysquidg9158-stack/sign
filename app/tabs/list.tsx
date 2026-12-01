@@ -53,8 +53,8 @@ export default function List(){
    if(editingId){
     if(online){
      try{await updateAdminAccount(editingId,name.trim(),username.trim());}
-     catch(error){if(await isServerReachable())throw error;await queueUpdate(editingId,name.trim(),username.trim());}
-    }else await queueUpdate(editingId,name.trim(),username.trim());
+     catch(error){if(await isServerReachable())throw error;await queueUpdate(editingId,name.trim(),username.trim(),currentAccountId||'');}
+    }else await queueUpdate(editingId,name.trim(),username.trim(),currentAccountId||'');
     await addLog(currentAccountId||'', 'Account edited', `Updated ${name.trim()} (@${username.trim()})${online?'':' offline; awaiting sync'}.`);
     setAccounts(current=>current.map(a=>a.id===editingId?{...a,name:name.trim(),username:username.trim()}:a));
    }else{
@@ -66,11 +66,11 @@ export default function List(){
      }catch(error){
       if(await isServerReachable())throw error;
       const local={id:localId(),name:name.trim(),email:email.trim(),username:username.trim(),accountType:'user' as const};
-      await queueCreate(local);await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
+      await queueCreate(local,currentAccountId||'');await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
      }
     }else{
      const local={id:localId(),name:name.trim(),email:email.trim(),username:username.trim(),accountType:'user' as const};
-     await queueCreate(local);await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
+     await queueCreate(local,currentAccountId||'');await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
     }
    }
    setModalVisible(false);setEditingId(null);setSaveMessage('');setSaveMessageType('');await loadAccounts();
@@ -89,8 +89,8 @@ export default function List(){
      const online=await isServerReachable();
      if(online){
       try{await deleteAdminAccount(a.id);}
-      catch(error){if(await isServerReachable())throw error;await queueDelete(a.id);}
-     }else await queueDelete(a.id);
+      catch(error){if(await isServerReachable())throw error;await queueDelete(a.id,currentAccountId||'');}
+     }else await queueDelete(a.id,currentAccountId||'');
      await addLog(currentAccountId||'', 'Account deleted', `${a.name} (${a.email}) deleted${online?'':' offline; awaiting sync'}.`);
      setExpandedId(null);setAccounts(current=>current.filter(item=>item.id!==a.id));
      Alert.alert('Deleted',online?'Account deleted.':'Account removed on this device. Server deletion is pending sync.');
