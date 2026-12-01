@@ -2,7 +2,7 @@ import { supabase } from '../lib/supabase';
 import { cacheCurrentAccount, getCachedCurrentAccount, clearCachedCurrentAccount, saveLocalAccounts, LocalAccount } from './offline';
 
 export type AccountType='user'|'admin';
-export type Account={id:string;name:string;email:string;username:string;accountType:AccountType;pending?:number};
+export type Account={id:string;name:string;email:string;username:string;accountType:AccountType};
 export type LoginResult={success:boolean;account?:Account;message?:string};
 type Row={id:string;name:string;email:string;username:string;role:AccountType};
 const map=(r:Row):Account=>({id:r.id,name:r.name,email:r.email,username:r.username,accountType:r.role});
