@@ -34,7 +34,8 @@ Deno.serve(async (req: Request) => {
       const name = String(body.name ?? "").trim();
       const email = String(body.email ?? "").trim().toLowerCase();
       const username = String(body.username ?? "").trim().toLowerCase();
-      const password = String(body.password ?? "");\n      const operationId = String(body.operationId ?? "");
+      const password = String(body.password ?? "");
+      const operationId = String(body.operationId ?? "");
       if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Enter a name and valid email." }, 400);
       if (username.length < 4 || !/^[a-z0-9_]+$/.test(username)) return json({ error: "Username must be at least 4 characters and use letters, numbers, or underscores." }, 400);
       if (password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) return json({ error: "Password must be 8+ characters and include uppercase, lowercase, and a number." }, 400);
@@ -57,7 +58,7 @@ Deno.serve(async (req: Request) => {
       if (!id || !name) return json({ error: "Account ID and name are required." }, 400);
       if (username.length < 4 || !/^[a-z0-9_]+$/.test(username)) return json({ error: "Username must be at least 4 characters and use letters, numbers, or underscores." }, 400);
       const { data: target, error: targetError } = await admin.from("profiles").select("id").eq("id", id).single();
-      if (targetError || !target) return json({ success: true, alreadyDeleted: true });
+      if (targetError || !target) return json({ error: "Account not found." }, 404);
       const { error } = await admin.from("profiles").update({ name, username, updated_at: new Date().toISOString() }).eq("id", id);
       if (error) throw error;
       const { error: metadataError } = await admin.auth.admin.updateUserById(id, { user_metadata: { name, username } });
@@ -69,7 +70,7 @@ Deno.serve(async (req: Request) => {
       if (!id) return json({ error: "Account ID is required." }, 400);
       if (id === user.id) return json({ error: "You cannot delete your own administrator account." }, 400);
       const { data: target, error: targetError } = await admin.from("profiles").select("id").eq("id", id).single();
-      if (targetError || !target) return json({ error: "Account not found." }, 404);
+      if (targetError || !target) return json({ success: true, alreadyDeleted: true });
       const { error } = await admin.auth.admin.deleteUser(id);
       if (error) throw error;
       return json({ success: true });
