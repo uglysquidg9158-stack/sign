@@ -44,6 +44,20 @@ Deno.serve(async (req: Request) => {
       if (profileError) { await admin.auth.admin.deleteUser(data.user.id); throw profileError; }
       return json({ success: true, id: data.user.id });
     }
+    if (body.action === "update") {
+      const id = String(body.id ?? "");
+      const name = String(body.name ?? "").trim();
+      const username = String(body.username ?? "").trim().toLowerCase();
+      if (!id || !name) return json({ error: "Account ID and name are required." }, 400);
+      if (username.length < 4 || !/^[a-z0-9_]+$/.test(username)) return json({ error: "Username must be at least 4 characters and use letters, numbers, or underscores." }, 400);
+      const { data: target, error: targetError } = await admin.from("profiles").select("id").eq("id", id).single();
+      if (targetError || !target) return json({ error: "Account not found." }, 404);
+      const { error } = await admin.from("profiles").update({ name, username, updated_at: new Date().toISOString() }).eq("id", id);
+      if (error) throw error;
+      const { error: metadataError } = await admin.auth.admin.updateUserById(id, { user_metadata: { name, username } });
+      if (metadataError) throw metadataError;
+      return json({ success: true });
+    }
     if (body.action === "delete") {
       const id = String(body.id ?? "");
       if (!id) return json({ error: "Account ID is required." }, 400);
