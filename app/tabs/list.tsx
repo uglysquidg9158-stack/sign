@@ -1,6 +1,6 @@
-import React,{useEffect,useState}from'react';
+import React,{useCallback,useState}from'react';
 import{View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions}from'react-native';
-import{router}from'expo-router';
+import{router,useFocusEffect}from'expo-router';
 import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable,validateUsername}from'../../database/account';
 import{addLog,getLocalAccounts,queueCreate,queueUpdate,queueDelete,localId}from'../../database/offline';
 
@@ -23,7 +23,7 @@ export default function List(){
  const[currentAccountId,setCurrentAccountId]=useState<string|null>(null);
  const fishy=require('../../assets/fhead.png');
 
- async function loadAccounts(){
+ const loadAccounts=useCallback(async()=>{
   try{
    const me=await getLoggedInAccount();
    if(!me){router.replace('/signIn');return;}
@@ -33,8 +33,8 @@ export default function List(){
    catch(e){console.log('Showing locally saved accounts while offline:',e);}
   }catch(e){console.error(e);Alert.alert('Error','Could not load accounts.');}
   finally{setLoading(false);}
- }
- useEffect(()=>{loadAccounts();},[]);
+ },[]);
+ useFocusEffect(useCallback(()=>{loadAccounts();},[loadAccounts]));
 
  function openCreateModal(){
   setEditingId(null);setName('');setEmail('');setUsername('');setPassword('');setSaveMessage('');setSaveMessageType('');setModalVisible(true);
