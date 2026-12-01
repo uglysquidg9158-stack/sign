@@ -8,7 +8,7 @@ Expo Router / React Native app with Supabase authentication and SQLite-backed of
 - Account creation, edits, and deletions are applied to the local list immediately when the server cannot be reached.
 - Changes are queued by the administrator who made them and replayed in order.
 - Deletions remain hidden locally until the server confirms them.
-- Activity is written to the local log first. The Logs tab uploads unsynchronized log entries with a per-device idempotency key.
+- Activity is written to the local log first. The Logs tab uploads unsynchronized log entries with a per-device idempotency key. Admins can view the full server activity history; regular users can view only their own entries.
 - The Logs tab retries synchronization when opened, when the app returns to the foreground, and periodically while it remains active. Use **Sync Now** to request a sync manually.
 - Passwords for accounts created offline are never stored in SQLite. Enter a password for each queued creation in the Logs tab before syncing it.
 
