@@ -1,0 +1,108 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/supabase-migration
+    paths:
+      - "app/**"
+      - "assets/**"
+      - "components/**"
+      - "database/**"
+      - "lib/**"
+      - "supabase/**"
+      - "app.json"
+      - "eas.json"
+      - "package.json"
+      - "package-lock.json"
+      - ".env.example"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build and publish installable APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Supabase migration branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/supabase-migration
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check EAS configuration
+        shell: bash
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Missing EXPO_TOKEN. Add an Expo access token under GitHub Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          PROJECT_ID=$(node -e "const c=require('./app.json'); console.log(c.expo?.extra?.eas?.projectId || '')")
+          if [ -z "$PROJECT_ID" ]; then
+            echo "::error::This project is not linked to EAS yet. Run 'npm run eas:init' locally on feature/supabase-migration, then commit and push the updated app.json."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Configure Supabase environment
+        run: cp .env.example .env
+
+      - name: Set up Expo and EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Build APK with EAS
+        shell: bash
+        run: |
+          eas build --platform android --profile preview --non-interactive --wait --json > eas-build.json
+          BUILD_ID=$(jq -r 'if type == "array" then .[0].id else .id end' eas-build.json)
+          if [ -z "$BUILD_ID" ] || [ "$BUILD_ID" = "null" ]; then
+            echo "::error::EAS did not return a build ID."
+            cat eas-build.json
+            exit 1
+          fi
+          echo "EAS_BUILD_ID=$BUILD_ID" >> "$GITHUB_ENV"
+          echo "EAS build completed: $BUILD_ID"
+
+      - name: Download the APK from EAS
+        run: eas build:download --build-id "$EAS_BUILD_ID" --non-interactive
+
+      - name: Verify APK exists
+        shell: bash
+        run: |
+          APK=$(find . -maxdepth 3 -type f -name '*.apk' -print -quit)
+          if [ -z "$APK" ]; then
+            echo "::error::EAS build finished but no APK file was downloaded."
+            exit 1
+          fi
+          mkdir -p dist
+          cp "$APK" dist/SIGN-android.apk
+          echo "APK_PATH=dist/SIGN-android.apk" >> "$GITHUB_ENV"
+
+      - name: Upload downloadable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SIGN-android-apk
+          path: dist/SIGN-android.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish download link in workflow summary
+        run: |
+          echo "## SIGN Android APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "The installable APK was built from branch `feature/supabase-migration`." >> "$GITHUB_STEP_SUMMARY"
+          echo "Download **SIGN-android-apk** from the Artifacts section at the bottom of this workflow run." >> "$GITHUB_STEP_SUMMARY"
