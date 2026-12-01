@@ -49,7 +49,8 @@ export default function Logs() {
             await updateAdminAccount(op.record_id,payload.name,payload.username);
             await markAccountSynced(op.record_id);
           }else{
-            await deleteAdminAccount(op.record_id);\n            await finishDelete(op.record_id);
+            await deleteAdminAccount(op.record_id);
+            await finishDelete(op.record_id);
           }
           await finishOperation(op.id);completed++;
         }catch(error:any){
