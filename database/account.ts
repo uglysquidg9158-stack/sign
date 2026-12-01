@@ -1,22 +1,69 @@
 import { supabase } from '../lib/supabase';
 import { cacheCurrentAccount, getCachedCurrentAccount, clearCachedCurrentAccount, saveLocalAccounts, LocalAccount } from './offline';
+import { saveOfflineLogin, verifyOfflineLogin } from './offlineAuth';
 
 export type AccountType='user'|'admin';
 export type Account={id:string;name:string;email:string;username:string;accountType:AccountType;pending?:number};
-export type LoginResult={success:boolean;account?:Account;message?:string};
+export type LoginResult={success:boolean;account?:Account;message?:string;offline?:boolean};
 type Row={id:string;name:string;email:string;username:string;role:AccountType};
 const map=(r:Row):Account=>({id:r.id,name:r.name,email:r.email,username:r.username,accountType:r.role});
 const toLocal=(a:Account):LocalAccount=>({...a});
 export function validateUsername(v:string):string|null{if(!v.trim())return'Username is required.';if(v.length<4)return'Username must contain at least 4 characters.';if(!/^[a-zA-Z0-9_]+$/.test(v))return'Username can only contain letters, numbers and underscores.';return null;}
 export function validatePassword(v:string):string|null{if(!v)return'Password is required.';if(v.length<8)return'Password must contain at least 8 characters.';if(!/[A-Z]/.test(v))return'Password must contain an uppercase letter.';if(!/[a-z]/.test(v))return'Password must contain a lowercase letter.';if(!/[0-9]/.test(v))return'Password must contain a number.';return null;}
 export async function registerAccount(name:string,email:string,username:string,password:string):Promise<void>{const u=validateUsername(username);if(u)throw new Error(u);const p=validatePassword(password);if(p)throw new Error(p);if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))throw new Error('Enter a valid email address.');const{error}=await supabase.auth.signUp({email:email.trim(),password,options:{data:{name:name.trim(),username:username.trim().toLowerCase()}}});if(error)throw error;}
+function isNetworkFailure(error: unknown): boolean {
+ const value=error as {name?:string;message?:string;status?:number}|null;
+ const name=value?.name??'';
+ const message=value?.message??'';
+ return name==='AuthRetryableFetchError'||value?.status===0||
+  /failed to fetch|network request failed|network error|connection (?:refused|lost)|internet connection|timed out/i.test(message);
+}
+async function offlineLogin(email:string,password:string):Promise<LoginResult>{
+ try{
+  const account=await verifyOfflineLogin(email,password);
+  if(!account)return{success:false,message:'No valid offline sign-in is saved for this account on this device. Connect to the internet and sign in successfully first. Offline sign-in expires after 30 days.'};
+  await cacheCurrentAccount(toLocal(account));
+  return{success:true,account,offline:true};
+ }catch(error){
+  console.warn('Offline sign-in could not read the secure credential:',error);
+  return{success:false,message:'Offline sign-in is unavailable on this device. Connect to the internet and try again.'};
+ }
+}
 export async function loginAccount(email:string,password:string):Promise<LoginResult>{
- if(!email.trim()||!password)return{success:false,message:'Enter your email and password.'};
- const{data:authData,error:authError}=await supabase.auth.signInWithPassword({email:email.trim(),password});
- if(authError)return{success:false,message:authError.message};
+ const normalizedEmail=email.trim();
+ if(!normalizedEmail||!password)return{success:false,message:'Enter your email and password.'};
+ let authData;
+ let authError;
+ try{
+  const response=await supabase.auth.signInWithPassword({email:normalizedEmail,password});
+  authData=response.data;
+  authError=response.error;
+ }catch(error){
+  if(isNetworkFailure(error))return offlineLogin(normalizedEmail,password);
+  return{success:false,message:error instanceof Error?error.message:'Login could not be completed.'};
+ }
+ if(authError){
+  if(isNetworkFailure(authError))return offlineLogin(normalizedEmail,password);
+  return{success:false,message:authError.message};
+ }
  const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',authData.user.id).single();
- if(error||!data){await supabase.auth.signOut();return{success:false,message:'Your profile could not be loaded. Please contact support.'};}
- const account=map(data as Row); await cacheCurrentAccount(toLocal(account)); return{success:true,account};
+ if(error||!data){
+  if(error&&isNetworkFailure(error)){
+   const cached=await offlineLogin(normalizedEmail,password);
+   if(cached.success)return cached;
+  }
+  await supabase.auth.signOut({scope:'local'});
+  return{success:false,message:'Your profile could not be loaded. Please contact support.'};
+ }
+ const account=map(data as Row);
+ await cacheCurrentAccount(toLocal(account));
+ try{
+  await saveOfflineLogin(normalizedEmail,password,account);
+ }catch(error){
+  // Online authentication must still work if this device cannot save secure credentials.
+  console.warn('Could not save offline sign-in credentials:',error);
+ }
+ return{success:true,account,offline:false};
 }
 export async function getLoggedInAccount():Promise<Account|null>{
  try {
