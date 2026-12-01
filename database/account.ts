@@ -46,12 +46,12 @@ async function getFunctionError(error: unknown): Promise<Error> {
  if(response){try{const payload=await response.clone().json();if(typeof payload?.error==='string'&&payload.error.trim())return new Error(payload.error);if(typeof payload?.message==='string'&&payload.message.trim())return new Error(payload.message);}catch{}return new Error(`${fallback} (HTTP ${response.status})`);}
  return new Error(fallback);
 }
-export async function createAdminAccount(name:string,email:string,username:string,password:string):Promise<string>{
+export async function createAdminAccount(name:string,email:string,username:string,password:string,operationId?:string):Promise<string>{
  const n=name.trim(),e=email.trim().toLowerCase(),u=username.trim().toLowerCase();
  if(!n)throw new Error('Name is required.');
  const ve=validateUsername(u);if(ve)throw new Error(ve);
  const vp=validatePassword(password);if(vp)throw new Error(vp);
- const{data,error}=await supabase.functions.invoke('admin-accounts',{body:{action:'create',name:n,email:e,username:u,password}});
+ const{data,error}=await supabase.functions.invoke('admin-accounts',{body:{action:'create',name:n,email:e,username:u,password,operationId}});
  if(error)throw await getFunctionError(error);if(data?.error)throw new Error(data.error);
  if(!data?.id)throw new Error('The server did not return the created account ID.');
  return String(data.id);
