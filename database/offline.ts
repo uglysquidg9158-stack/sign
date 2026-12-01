@@ -95,7 +95,7 @@ export async function queueCreate(account: LocalAccount) {
   await d.runAsync('INSERT INTO local_accounts (id,name,email,username,account_type,pending) VALUES (?,?,?,?,?,1)',
     account.id,account.name,account.email,account.username,account.accountType);
   await d.runAsync('INSERT INTO pending_operations (action,record_id,payload,created_at) VALUES (?,?,?,?)',
-    'create',account.id,JSON.stringify(account),new Date().toISOString());
+    'create',account.id,JSON.stringify({...account,syncOperationId:localId()}),new Date().toISOString());
 }
 export async function queueUpdate(id: string, name: string, username: string) {
   const d = await db();
