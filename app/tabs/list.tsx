@@ -45,17 +45,20 @@ export default function List(){
  }
  async function saveAccount(){
   setSaveMessage('');setSaveMessageType('');
-  if(!name.trim()||!username.trim()){setSaveMessage('Fill in the name and username fields.');setSaveMessageType('error');return;}\n  const usernameError=validateUsername(username);if(usernameError){setSaveMessage(usernameError);setSaveMessageType('error');return;}
-  if(!editingId&&!email.trim()){setSaveMessage('Email is required for a new account.');setSaveMessageType('error');return;}
+  if(!name.trim()||!username.trim()){setSaveMessage('Fill in the name and username fields.');setSaveMessageType('error');return;}
+  const usernameError=validateUsername(username);
+  if(usernameError){setSaveMessage(usernameError);setSaveMessageType('error');return;}
+  if(!editingId&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())){setSaveMessage('Enter a valid email address.');setSaveMessageType('error');return;}
   try{
    setSaving(true);
    const online=await isServerReachable();
    if(editingId){
+    let synced=online;
     if(online){
      try{await updateAdminAccount(editingId,name.trim(),username.trim());}
-     catch(error){if(await isServerReachable())throw error;await queueUpdate(editingId,name.trim(),username.trim(),currentAccountId||'');}
-    }else await queueUpdate(editingId,name.trim(),username.trim(),currentAccountId||'');
-    await addLog(currentAccountId||'', 'Account edited', `Updated ${name.trim()} (@${username.trim()})${online?'':' offline; awaiting sync'}.`);
+     catch(error){if(await isServerReachable())throw error;await queueUpdate(editingId,name.trim(),username.trim(),currentAccountId||'');synced=false;}
+    }else{await queueUpdate(editingId,name.trim(),username.trim(),currentAccountId||'');synced=false;}
+    await addLog(currentAccountId||'', 'Account edited', `Updated ${name.trim()} (@${username.trim()})${synced?'':' offline; awaiting sync'}.`);
     setAccounts(current=>current.map(a=>a.id===editingId?{...a,name:name.trim(),username:username.trim()}:a));
    }else{
     if(online&&!password){setSaveMessage('A password is required when creating an account online.');setSaveMessageType('error');return;}
@@ -66,11 +69,13 @@ export default function List(){
      }catch(error){
       if(await isServerReachable())throw error;
       const local={id:localId(),name:name.trim(),email:email.trim(),username:username.trim(),accountType:'user' as const};
-      await queueCreate(local,currentAccountId||'');await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
+      await queueCreate(local,currentAccountId||'');
+      await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
      }
     }else{
      const local={id:localId(),name:name.trim(),email:email.trim(),username:username.trim(),accountType:'user' as const};
-     await queueCreate(local,currentAccountId||'');await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
+     await queueCreate(local,currentAccountId||'');
+     await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
     }
    }
    setModalVisible(false);setEditingId(null);setSaveMessage('');setSaveMessageType('');await loadAccounts();
