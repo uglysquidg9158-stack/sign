@@ -25,7 +25,7 @@ async function offlineLogin(email:string,password:string):Promise<LoginResult>{
   if(!account)return{success:false,message:'No offline sign-in is saved for this account on this device yet. After installing this version, connect to the internet and sign in successfully once. Offline sign-in expires after 30 days.'};
   const{error:signOutError}=await supabase.auth.signOut({scope:'local'});
   if(signOutError)throw signOutError;
-  void cacheCurrentAccount(toLocal(account)).catch(error=>console.warn('Could not cache offline account:',error));
+  await cacheCurrentAccount(toLocal(account));
   return{success:true,account,offline:true};
  }catch(error){
   console.warn('Offline sign-in could not read the secure credential:',error);
