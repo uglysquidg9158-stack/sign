@@ -16,8 +16,8 @@ function isNetworkFailure(error: unknown): boolean {
  const value=error as {name?:string;message?:string;status?:number}|null;
  const name=value?.name??'';
  const message=value?.message??'';
- return name==='AuthRetryableFetchError'||value?.status===0||
-  /failed to fetch|network request failed|network error|connection (?:refused|lost)|internet connection|timed out/i.test(message);
+ return name==='AuthRetryableFetchError'||name==='AbortError'||value?.status===0||
+  /failed to fetch|network request failed|network error|connection (?:refused|lost)|internet connection|timed out|aborted/i.test(message);
 }
 async function offlineLogin(email:string,password:string):Promise<LoginResult>{
  try{
