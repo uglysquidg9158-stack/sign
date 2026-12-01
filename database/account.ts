@@ -42,6 +42,7 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
   if(network.isConnected===false||network.isInternetReachable===false){
    return offlineLogin(normalizedEmail,password);
   }
+  // An undefined reachability value is not proof of being offline; try Supabase.
  }catch{
   // If the OS cannot determine reachability, let Supabase make the final decision.
  }
