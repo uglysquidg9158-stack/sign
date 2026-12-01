@@ -34,14 +34,14 @@ export default function Logs() {
       if(authError)throw authError;
 
       const operations=await getPendingOperations();
-      let completed=0;
+      let completed=0;\n      let blocked=false;
       for(const op of operations){
         try{
           const payload=JSON.parse(op.payload);
           if(op.action==='create'){
             const password=passwords[String(op.id)]||'';
-            if(!password){setStatus('Enter a password for each queued account creation before syncing.');break;}
-            const serverId=await createAdminAccount(payload.name,payload.email,payload.username,password);
+            if(!password){setStatus('Enter a password for each queued account creation before syncing.');blocked=true;break;}
+            const serverId=await createAdminAccount(payload.name,payload.email,payload.username,password,payload.syncOperationId);
             await finishCreate(op.record_id,serverId);
             setPasswords(current=>{const next={...current};delete next[String(op.id)];return next;});
           }else if(op.action==='update'){
@@ -78,7 +78,7 @@ export default function Logs() {
         if(error)throw error;
         await markLogsSynced(latest.map(log=>log.id));
       }
-      setStatus(`Sync finished. ${completed} account change(s) uploaded.`);
+      setStatus(blocked?\n        `Sync partially completed. ${completed} account change(s) uploaded; remaining changes are still queued.`:\n        `Sync finished. ${completed} account change(s) uploaded.`);
     }catch(error:any){
       setStatus(error?.message||'Could not synchronize. Your local changes are still saved.');
     }finally{
