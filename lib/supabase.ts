@@ -1,1 +1,40 @@
-import 'react-native-url-polyfill/auto';import 'expo-sqlite/localStorage/install';import{createClient}from'@supabase/supabase-js';const url=process.env.EXPO_PUBLIC_SUPABASE_URL,key=process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;if(!url||!key)throw new Error('Supabase configuration missing. Copy .env.example to .env.');export const supabase=createClient(url,key,{auth:{storage:localStorage,autoRefreshToken:true,persistSession:true,detectSessionInUrl:false}});
+import 'react-native-url-polyfill/auto';
+import 'expo-sqlite/localStorage/install';
+import { createClient } from '@supabase/supabase-js';
+
+const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
+const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+if (!url || !key) {
+  throw new Error('Supabase configuration missing. Copy .env.example to .env.');
+}
+
+// A stalled request must not leave the sign-in screen spinning indefinitely.
+// Supabase uses this fetch for Auth and database requests.
+const REQUEST_TIMEOUT_MS = 12_000;
+
+const fetchWithTimeout: typeof fetch = async (input, init) => {
+  const controller = new AbortController();
+  const externalSignal = init?.signal;
+  const abortFromExternal = () => controller.abort();
+  if (externalSignal?.aborted) controller.abort();
+  else externalSignal?.addEventListener('abort', abortFromExternal, { once: true });
+
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+    externalSignal?.removeEventListener('abort', abortFromExternal);
+  }
+};
+
+export const supabase = createClient(url, key, {
+  global: { fetch: fetchWithTimeout },
+  auth: {
+    storage: localStorage,
+    autoRefreshToken: true,
+    persistSession: true,
+    detectSessionInUrl: false,
+  },
+});
