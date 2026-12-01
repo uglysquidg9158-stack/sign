@@ -57,12 +57,11 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
  }
  const account=map(data as Row);
  await cacheCurrentAccount(toLocal(account));
- try{
-  await saveOfflineLogin(normalizedEmail,password,account);
- }catch(error){
-  // Online authentication must still work if this device cannot save secure credentials.
+ // Save the offline verifier in the background. The server has already authenticated
+ // the user, so password derivation must not delay navigation into the app.
+ void saveOfflineLogin(normalizedEmail,password,account).catch(error=>{
   console.warn('Could not save offline sign-in credentials:',error);
- }
+ });
  return{success:true,account,offline:false};
 }
 export async function getLoggedInAccount():Promise<Account|null>{
