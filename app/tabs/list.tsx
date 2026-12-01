@@ -61,15 +61,16 @@ export default function List(){
     await addLog(currentAccountId||'', 'Account edited', `Updated ${name.trim()} (@${username.trim()})${synced?'':' offline; awaiting sync'}.`);
     setAccounts(current=>current.map(a=>a.id===editingId?{...a,name:name.trim(),username:username.trim()}:a));
    }else{
+    const createOperationId=localId();
     if(online&&!password){setSaveMessage('A password is required when creating an account online.');setSaveMessageType('error');return;}
     if(online){
      try{
-      await createAdminAccount(name.trim(),email.trim(),username.trim(),password);
+      await createAdminAccount(name.trim(),email.trim(),username.trim(),password,createOperationId);
       await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created.`);
      }catch(error){
       if(await isServerReachable())throw error;
       const local={id:localId(),name:name.trim(),email:email.trim(),username:username.trim(),accountType:'user' as const};
-      await queueCreate(local,currentAccountId||'');
+      await queueCreate(local,currentAccountId||'',createOperationId);
       await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
      }
     }else{
