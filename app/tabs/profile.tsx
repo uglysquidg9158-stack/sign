@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 
 import React, { useEffect, useState } from 'react';
+import { addLog } from '../../database/offline';
 
 import { router } from 'expo-router';
 
@@ -63,6 +64,7 @@ useEffect(() => {
                     text: 'Log Out',
                     style: 'destructive',
                     onPress: async () => {
+                        if (profile) await addLog(profile.id, 'Signed out', 'Signed out of this device.');
                         await clearUserSession();
                         router.replace('/signIn');
                     }
