@@ -38,8 +38,8 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
  // Read the OS network state before contacting Supabase. A disconnected device
  // should go straight to local verification instead of waiting for fetch timeout.
  try{
-  const network=await Network.getNetworkStateAsync();
-  if(network.isConnected===false||network.isInternetReachable===false){
+  const network=await Promise.race([\n   Network.getNetworkStateAsync(),\n   new Promise<null>(resolve=>setTimeout(()=>resolve(null),2500)),\n  ]);
+  if(network && (network.isConnected===false||network.isInternetReachable===false)){
    return offlineLogin(normalizedEmail,password);
   }
   // An undefined reachability value is not proof of being offline; try Supabase.
