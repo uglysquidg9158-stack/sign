@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/supabase-migration
+      - try
   workflow_dispatch:
 
 permissions:
