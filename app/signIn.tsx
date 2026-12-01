@@ -234,13 +234,14 @@ export default function SignIn() {
             }
 
 
-            await addLog(
+            // Activity logging is local bookkeeping; do not hold up navigation for SQLite.
+            void addLog(
                 result.account.id,
                 result.offline ? 'Signed in offline' : 'Signed in',
                 result.offline
                     ? 'Signed in using this device’s saved credential. Changes requiring the server will remain local until an online sign-in is available.'
                     : 'Signed in successfully.'
-            );
+            ).catch(error => console.warn('Could not save sign-in activity log:', error));
 
             // Offline sign-in is a device-only identity check, not a Supabase server session.
             if (result.offline) {
