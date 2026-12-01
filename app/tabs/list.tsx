@@ -30,6 +30,9 @@ export default function List(){
    if(!me){router.replace('/signIn');return;}
    setCurrentAccountId(me.id);setIsAdmin(me.accountType==='admin');
    const cached=await getLocalAccounts();setAccounts(cached);
+   // Show locally saved accounts immediately; do not keep the whole screen
+   // behind a loading state while the remote refresh is in progress.
+   setLoading(false);
    try{
     const remote=await getAccounts();
     const local=await getLocalAccounts();
