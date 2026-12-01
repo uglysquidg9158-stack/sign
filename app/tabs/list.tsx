@@ -1,7 +1,7 @@
 import React,{useEffect,useState}from'react';
 import{View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions}from'react-native';
 import{router}from'expo-router';
-import{Account,getAccounts,getLoggedInAccount,updateAccount,createAdminAccount,deleteAdminAccount}from'../../database/account';
+import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable}from'../../database/account';\nimport{addLog,getLocalAccounts,queueCreate,queueUpdate,queueDelete,localId}from'../../database/offline';
 
 export default function List(){
  const{width}=useWindowDimensions();
@@ -26,9 +26,10 @@ export default function List(){
   try{
    const me=await getLoggedInAccount();
    if(!me){router.replace('/signIn');return;}
-   setCurrentAccountId(me.id);
-   setIsAdmin(me.accountType==='admin');
-   setAccounts(await getAccounts());
+   setCurrentAccountId(me.id);setIsAdmin(me.accountType==='admin');
+   const cached=await getLocalAccounts();setAccounts(cached);
+   try{setAccounts(await getAccounts());}
+   catch(e){console.log('Showing locally saved accounts while offline:',e);}
   }catch(e){console.error(e);Alert.alert('Error','Could not load accounts.');}
   finally{setLoading(false);}
  }
@@ -44,26 +45,55 @@ export default function List(){
  async function saveAccount(){
   setSaveMessage('');setSaveMessageType('');
   if(!name.trim()||!username.trim()){setSaveMessage('Fill in the name and username fields.');setSaveMessageType('error');return;}
-  if(!editingId&&(!email.trim()||!password)){setSaveMessage('Email and password are required for a new account.');setSaveMessageType('error');return;}
+  if(!editingId&&!email.trim()){setSaveMessage('Email is required for a new account.');setSaveMessageType('error');return;}
   try{
    setSaving(true);
-   if(editingId) await updateAccount(editingId,name.trim(),username.trim());
-   else await createAdminAccount(name.trim(),email.trim(),username.trim(),password);
+   const online=await isServerReachable();
+   if(editingId){
+    if(online){
+     try{await updateAdminAccount(editingId,name.trim(),username.trim());}
+     catch(error){if(await isServerReachable())throw error;await queueUpdate(editingId,name.trim(),username.trim());}
+    }else await queueUpdate(editingId,name.trim(),username.trim());
+    await addLog(currentAccountId||'', 'Account edited', `Updated ${name.trim()} (@${username.trim()})${online?'':' offline; awaiting sync'}.`);
+    setAccounts(current=>current.map(a=>a.id===editingId?{...a,name:name.trim(),username:username.trim()}:a));
+   }else{
+    if(online&&!password){setSaveMessage('A password is required when creating an account online.');setSaveMessageType('error');return;}
+    if(online){
+     try{
+      const id=await createAdminAccount(name.trim(),email.trim(),username.trim(),password);
+      await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created.`);
+     }catch(error){
+      if(await isServerReachable())throw error;
+      const local={id:localId(),name:name.trim(),email:email.trim(),username:username.trim(),accountType:'user' as const};
+      await queueCreate(local);await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
+     }
+    }else{
+     const local={id:localId(),name:name.trim(),email:email.trim(),username:username.trim(),accountType:'user' as const};
+     await queueCreate(local);await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
+    }
+   }
    setModalVisible(false);setEditingId(null);setSaveMessage('');setSaveMessageType('');await loadAccounts();
   }catch(e:any){
    console.error('Save account failed:',e);
-   const message=e?.message||e?.context?.message||'Could not save account. Check your connection and try again.';
+   const message=e?.message||e?.context?.message||'Could not save account.';
    setSaveMessage(String(message));setSaveMessageType('error');
-  }
-  finally{setSaving(false);}
+  }finally{setSaving(false);}
  }
  function confirmDelete(a:Account){
   if(!isAdmin)return;
   Alert.alert('Delete account',`Permanently delete ${a.email}? This cannot be undone.`,[
    {text:'Cancel',style:'cancel'},
    {text:'Delete',style:'destructive',onPress:async()=>{
-    try{await deleteAdminAccount(a.id);setExpandedId(null);Alert.alert('Deleted','Account deleted.');await loadAccounts();}
-    catch(e:any){Alert.alert('Error',e?.message||'Could not delete account.');}
+    try{
+     const online=await isServerReachable();
+     if(online){
+      try{await deleteAdminAccount(a.id);}
+      catch(error){if(await isServerReachable())throw error;await queueDelete(a.id);}
+     }else await queueDelete(a.id);
+     await addLog(currentAccountId||'', 'Account deleted', `${a.name} (${a.email}) deleted${online?'':' offline; awaiting sync'}.`);
+     setExpandedId(null);setAccounts(current=>current.filter(item=>item.id!==a.id));
+     Alert.alert('Deleted',online?'Account deleted.':'Account removed on this device. Server deletion is pending sync.');
+    }catch(e:any){Alert.alert('Error',e?.message||'Could not delete account.');}
    }}
   ]);
  }
