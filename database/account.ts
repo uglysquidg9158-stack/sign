@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase';
-import { cacheCurrentAccount, getCachedCurrentAccount, clearCachedCurrentAccount, LocalAccount } from './offline';
+import { cacheCurrentAccount, getCachedCurrentAccount, clearCachedCurrentAccount, saveLocalAccounts, LocalAccount } from './offline';
 
 export type AccountType='user'|'admin';
 export type Account={id:string;name:string;email:string;username:string;accountType:AccountType};
@@ -37,7 +37,7 @@ export async function getAccounts():Promise<Account[]>{
  const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').order('created_at',{ascending:false});
  if(error)throw error;
  const accounts=(data??[]).map(r=>map(r as Row));
- const {saveLocalAccounts}=await import('./offline'); await saveLocalAccounts(accounts);
+ await saveLocalAccounts(accounts);
  return accounts;
 }
 async function getFunctionError(error: unknown): Promise<Error> {
