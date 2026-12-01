@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import { getLoggedInAccount, createAdminAccount, updateAdminAccount, deleteAdminAccount } from '../../database/account';
-import { addLog, finishCreate, finishDelete, finishOperation, getPendingOperations, getUnsyncedLogs, markAccountSynced, markLogsSynced, readLogs, setOperationError, type ActivityLog, type PendingOperation } from '../../database/offline';
+import { addLog, finishCreate, finishDelete, finishOperation, getPendingOperations, getUnsyncedLogs, markAccountSynced, markLogsSynced, readLogs, saveRemoteLogs, setOperationError, type ActivityLog, type PendingOperation } from '../../database/offline';
 
 export default function Logs() {
   const [logs,setLogs]=useState<ActivityLog[]>([]);
@@ -15,7 +15,14 @@ export default function Logs() {
   const refresh=useCallback(async()=>{
     const account=await getLoggedInAccount();
     if(!account){setStatus('Sign in to view your activity logs.');setLoading(false);return;}
-    const [items,operations]=await Promise.all([readLogs(account.id),getPendingOperations(account.id)]);
+    const {data:remoteLogs}=await supabase.from('activity_logs')
+      .select('client_id,user_id,action,details,created_at')
+      .order('created_at',{ascending:false});
+    if(remoteLogs)await saveRemoteLogs(remoteLogs);
+    const [items,operations]=await Promise.all([
+      readLogs(account.id,account.accountType==='admin'),
+      getPendingOperations(account.id)
+    ]);
     setLogs(items);setPending(operations);setLoading(false);
   },[]);
 
