@@ -83,6 +83,12 @@ export async function saveLocalAccounts(accounts: LocalAccount[]) {
       username=excluded.username,account_type=excluded.account_type
       WHERE local_accounts.pending=0`,
       a.id,a.name,a.email,a.username,a.accountType);
+    if (accounts.length) {
+      const placeholders=accounts.map(()=>'?').join(',');
+      await d.runAsync(`DELETE FROM local_accounts WHERE pending=0 AND id NOT IN (${placeholders})`,...accounts.map(a=>a.id));
+    } else {
+      await d.runAsync('DELETE FROM local_accounts WHERE pending=0');
+    }
   });
 }
 export async function getLocalAccounts(): Promise<LocalAccount[]> {
