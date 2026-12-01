@@ -36,7 +36,7 @@ export default function List(){
     const localById=new Map(local.map(account=>[account.id,account]));
     const merged=remote.map(account=>({...account,pending:localById.get(account.id)?.pending??0}));
     const remoteIds=new Set(remote.map(account=>account.id));
-    for(const account of local){if(account.pending===1&&!remoteIds.has(account.id))merged.push(account);}
+    for(const account of local){if(account.pending===1&&!remoteIds.has(account.id))merged.push({...account,pending:account.pending??1});}
     setAccounts(merged);
    }catch(e){console.log('Showing locally saved accounts while offline:',e);}
   }catch(e){console.error(e);Alert.alert('Error','Could not load accounts.');}
