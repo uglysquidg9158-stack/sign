@@ -21,7 +21,7 @@ function isNetworkFailure(error: unknown): boolean {
 async function offlineLogin(email:string,password:string):Promise<LoginResult>{
  try{
   const account=await verifyOfflineLogin(email,password);
-  if(!account)return{success:false,message:'No valid offline sign-in is saved for this account on this device. Connect to the internet and sign in successfully first. Offline sign-in expires after 30 days.'};
+  if(!account)return{success:false,message:'No offline sign-in is saved for this account on this device yet. After installing this version, connect to the internet and sign in successfully once. Offline sign-in expires after 30 days.'};
   const{error:signOutError}=await supabase.auth.signOut({scope:'local'});
   if(signOutError)throw signOutError;
   await cacheCurrentAccount(toLocal(account));
