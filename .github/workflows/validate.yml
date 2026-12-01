@@ -25,6 +25,7 @@ jobs:
       - name: Refresh npm lockfile
         run: npm install --package-lock-only --ignore-scripts
       - name: Commit lockfile if needed
+        if: github.event_name == 'push'
         run: |
           if ! git diff --quiet -- package-lock.json; then
             git config user.name "github-actions[bot]"
