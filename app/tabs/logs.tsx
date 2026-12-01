@@ -15,7 +15,7 @@ export default function Logs() {
   const refresh=useCallback(async()=>{
     const account=await getLoggedInAccount();
     if(!account){setStatus('Sign in to view your activity logs.');setLoading(false);return;}
-    const [items,operations]=await Promise.all([readLogs(account.id),getPendingOperations()]);
+    const [items,operations]=await Promise.all([readLogs(account.id),getPendingOperations(account.id)]);
     setLogs(items);setPending(operations);setLoading(false);
   },[]);
 
@@ -31,7 +31,7 @@ export default function Logs() {
       const {error:authError}=await supabase.auth.getUser();
       if(authError)throw authError;
 
-      const operations=await getPendingOperations();
+      const operations=await getPendingOperations(account.id);
       const startingUnsynced=await getUnsyncedLogs(account.id);
       const hadWork=operations.length>0||startingUnsynced.length>0;
       let completed=0;
