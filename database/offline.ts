@@ -99,12 +99,12 @@ export async function getLocalAccounts(): Promise<LocalAccount[]> {
     'SELECT id,name,email,username,account_type AS accountType,pending FROM local_accounts WHERE pending<>2 ORDER BY name COLLATE NOCASE'
   );
 }
-export async function queueCreate(account: LocalAccount, userId: string) {
+export async function queueCreate(account: LocalAccount, userId: string, operationId?: string) {
   const d = await db();
   await d.runAsync('INSERT INTO local_accounts (id,name,email,username,account_type,pending) VALUES (?,?,?,?,?,1)',
     account.id,account.name,account.email,account.username,account.accountType);
   await d.runAsync('INSERT INTO pending_operations (user_id,action,record_id,payload,created_at) VALUES (?,?,?,?,?)',
-    userId,'create',account.id,JSON.stringify({...account,syncOperationId:localId()}),new Date().toISOString());
+    userId,'create',account.id,JSON.stringify({...account,syncOperationId:operationId||localId()}),new Date().toISOString());
 }
 export async function queueUpdate(id: string, name: string, username: string, userId: string) {
   const d = await db();
