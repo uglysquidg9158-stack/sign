@@ -66,3 +66,15 @@ export async function deleteAdminAccount(id:string):Promise<void>{
  const{data,error}=await supabase.functions.invoke('admin-accounts',{body:{action:'delete',id}});
  if(error)throw await getFunctionError(error);if(data?.error)throw new Error(data.error);
 }
+
+export async function isServerReachable():Promise<boolean>{
+ const url=process.env.EXPO_PUBLIC_SUPABASE_URL;
+ const key=process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+ if(!url||!key)return false;
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),5000);
+ try{
+  const response=await fetch(`${url}/auth/v1/health`,{headers:{apikey:key},signal:controller.signal});
+  return response.ok;
+ }catch{return false;}finally{clearTimeout(timeout);}
+}
