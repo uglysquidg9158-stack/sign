@@ -39,6 +39,8 @@ async function db() {
     const columns = await value.getAllAsync<{name:string}>('PRAGMA table_info(activity_logs)');
     if (!columns.some(c => c.name === 'client_id')) await value.execAsync("ALTER TABLE activity_logs ADD COLUMN client_id TEXT NOT NULL DEFAULT ''");
     if (!columns.some(c => c.name === 'user_id')) await value.execAsync("ALTER TABLE activity_logs ADD COLUMN user_id TEXT NOT NULL DEFAULT ''");
+    await value.runAsync(`UPDATE activity_logs SET client_id='legacy-' || id WHERE client_id=''`);
+    await value.execAsync('CREATE UNIQUE INDEX IF NOT EXISTS activity_logs_client_id_unique ON activity_logs(client_id)');
     const operationColumns = await value.getAllAsync<{name:string}>('PRAGMA table_info(pending_operations)');
     if (!operationColumns.some(c => c.name === 'user_id')) await value.execAsync("ALTER TABLE pending_operations ADD COLUMN user_id TEXT NOT NULL DEFAULT ''");
     return value;
