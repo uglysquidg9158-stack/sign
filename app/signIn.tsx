@@ -20,6 +20,7 @@ import {
 
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { addLog } from '../database/offline';
 
 
 import {
@@ -232,6 +233,8 @@ export default function SignIn() {
                 return;
             }
 
+
+            await addLog(result.account.id, 'Signed in', 'Signed in successfully.');
 
             // NAVIGATE TO LIST
             router.replace('/tabs/list');
