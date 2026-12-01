@@ -39,6 +39,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Refresh npm lockfile
+        run: npm install --package-lock-only --ignore-scripts
+
       - name: Install JavaScript dependencies
         run: npm ci
 
