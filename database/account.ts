@@ -12,7 +12,7 @@ export function validatePassword(v:string):string|null{if(!v)return'Password is 
 export async function registerAccount(name:string,email:string,username:string,password:string):Promise<void>{
  const u=validateUsername(username);if(u)throw new Error(u);
  const p=validatePassword(password);if(p)throw new Error(p);
- if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim()))throw new Error('Enter a valid email address.');
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))throw new Error('Enter a valid email address.');
  const started=Date.now();
  try{
   const{error}=await supabase.auth.signUp({email:email.trim(),password,options:{data:{name:name.trim(),username:username.trim().toLowerCase()}}});
