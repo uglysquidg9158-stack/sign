@@ -1,7 +1,7 @@
 import React,{useCallback,useState}from'react';
 import{View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions,KeyboardAvoidingView,Platform}from'react-native';
 import{router,useFocusEffect}from'expo-router';
-import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable,validateUsername}from'../../database/account';
+import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable,hasServerSession,validateUsername}from'../../database/account';
 import{addLog,getLocalAccounts,queueCreate,queueUpdate,queueDelete,localId}from'../../database/offline';
 
 export default function List(){
@@ -68,7 +68,7 @@ export default function List(){
    setLoading(false);
   }
  },[]);
- const checkConnection=useCallback(async()=>{setConnectionStatus(await isServerReachable()?'online':'offline');},[]);
+ const checkConnection=useCallback(async()=>{const [reachable,session]=await Promise.all([isServerReachable(),hasServerSession()]);setConnectionStatus(reachable&&session?'online':'offline');},[]);
  useFocusEffect(useCallback(()=>{
   loadAccounts();
   checkConnection();
@@ -91,14 +91,21 @@ export default function List(){
   if(!editingId&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())){setSaveMessage('Enter a valid email address.');setSaveMessageType('error');return;}
   try{
    setSaving(true);
-   const online=await isServerReachable();
+   const [reachable,session]=await Promise.all([isServerReachable(),hasServerSession()]);
+   const online=reachable&&session;
    if(editingId){
     let synced=online;
     if(online){
      try{await updateAdminAccount(editingId,name.trim(),username.trim());}
-     catch(error){if(await isServerReachable())throw error;await queueUpdate(editingId,name.trim(),username.trim(),currentAccountId||'');synced=false;}
+     catch(error){
+      const message=error instanceof Error?error.message:String(error);
+      if(/not authenticated|invalid session|401/i.test(message)){
+       await queueUpdate(editingId,name.trim(),username.trim(),currentAccountId||'');synced=false;
+      }else if(await isServerReachable())throw error;
+      else{await queueUpdate(editingId,name.trim(),username.trim(),currentAccountId||'');synced=false;}
+     }
     }else{await queueUpdate(editingId,name.trim(),username.trim(),currentAccountId||'');synced=false;}
-    await addLog(currentAccountId||'', 'Account edited', `Updated ${name.trim()} (@${username.trim()})${synced?'':' offline; awaiting sync'}.`);
+    await addLog(currentAccountId||'', 'Account edited', `Updated ${name.trim()} (@${username.trim()})${synced?'':' locally; sign in online to sync'}.`);
     setAccounts(current=>current.map(a=>a.id===editingId?{...a,name:name.trim(),username:username.trim()}:a));
    }else{
     const createOperationId=localId();
@@ -132,15 +139,22 @@ export default function List(){
    {text:'Cancel',style:'cancel'},
    {text:'Delete',style:'destructive',onPress:async()=>{
     try{
-     const online=await isServerReachable();
+     const [reachable,session]=await Promise.all([isServerReachable(),hasServerSession()]);
+     const online=reachable&&session;
      let synced=online;
      if(online){
       try{await deleteAdminAccount(a.id);}
-      catch(error){if(await isServerReachable())throw error;await queueDelete(a.id,currentAccountId||'');synced=false;}
+      catch(error){
+       const message=error instanceof Error?error.message:String(error);
+       if(/not authenticated|invalid session|401/i.test(message)){
+        await queueDelete(a.id,currentAccountId||'');synced=false;
+       }else if(await isServerReachable())throw error;
+       else{await queueDelete(a.id,currentAccountId||'');synced=false;}
+      }
      }else{await queueDelete(a.id,currentAccountId||'');synced=false;}
      await addLog(currentAccountId||'', 'Account deleted', `${a.name} (${a.email}) deleted${synced?'':' offline; awaiting sync'}.`);
      setExpandedId(null);setAccounts(current=>current.filter(item=>item.id!==a.id));
-     Alert.alert('Deleted',synced?'Account deleted.':'Account removed on this device. Server deletion is pending sync.');
+     Alert.alert('Deleted',synced?'Account deleted.':'Account removed on this device. It will sync after you sign in online.');
      if(synced)await loadAccounts();
     }catch(e:any){Alert.alert('Error',e?.message||'Could not delete account.');}
    }}
