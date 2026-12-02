@@ -177,17 +177,8 @@ export async function hasServerSession(expectedUserId?:string):Promise<boolean>{
 // The result is the server-verified user ID, not merely the locally cached user.
 let reconnectCheck:Promise<string|null>|null=null;
 
-// Supabase Auth caches retryable refresh failures for a cooldown period.
-// This pinned SDK version has no public reconnect() API, so clear only its
-// cached transport failure after the health probe confirms connectivity.
-// Invalid credentials and revoked refresh tokens are never cleared.
-function clearCachedRetryableRefreshFailure():void{
- const authInternals=supabase.auth as unknown as {
-  lastRefreshFailure?:{result?:{error?:unknown}}|null;
- };
- const error=authInternals.lastRefreshFailure?.result?.error;
- if(error&&isNetworkFailure(error))authInternals.lastRefreshFailure=null;
-}
+// Supabase Auth owns refresh-token locking and retry behavior. Do not
+// inspect or mutate private SDK internals here.
 
 export async function restoreServerSession(expectedUserId?:string):Promise<boolean>{
  if(!reconnectCheck){
@@ -203,7 +194,6 @@ export async function restoreServerSession(expectedUserId?:string):Promise<boole
       return null;
      }
 
-     clearCachedRetryableRefreshFailure();
 
      const{data:stored,error:storedError}=await supabase.auth.getSession();
      if(storedError){
