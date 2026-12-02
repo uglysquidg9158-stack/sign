@@ -70,8 +70,9 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
    const cached=await offlineLogin(normalizedEmail,password);
    if(cached.success)return cached;
   }
-  await supabase.auth.signOut({scope:'local'});
-  return{success:false,message:'Your profile could not be loaded. Please contact support.'};
+  // Password authentication already succeeded. Keep the persisted refresh token:
+  // a temporary profile/API/RLS failure must not destroy the server session.
+  return{success:false,message:error?.message||'Your profile could not be loaded. Your server session was kept; reconnect and try again.'};
  }
  const account=map(data as Row);
  // SQLite caching is useful for later offline access, but it should not delay
@@ -167,23 +168,27 @@ export async function hasServerSession():Promise<boolean>{
 // Revalidate the persisted server session after connectivity returns. This uses
 // the saved refresh token; it never asks the user to log out or re-enter a password.
 let reconnectCheck:Promise<boolean>|null=null;
-export async function restoreServerSession():Promise<boolean>{
+export async function restoreServerSession(expectedUserId?:string):Promise<boolean>{
  if(reconnectCheck)return reconnectCheck;
  reconnectCheck=(async()=>{
   try{
    if(!await isServerReachable())return false;
    const{data:stored,error:storedError}=await supabase.auth.getSession();
    if(storedError||!stored.session?.refresh_token)return false;
+   if(expectedUserId&&stored.session.user.id!==expectedUserId)return false;
 
    // Prefer the current access token. Refresh only when the server says it is
    // expired/invalid; rotating refresh tokens on every sync can race auto-refresh.
-   const{error:userError}=await supabase.auth.getUser();
-   if(!userError)return true;
+   const{data:current,error:userError}=await supabase.auth.getUser();
+   if(!userError&&current.user){
+    return !expectedUserId||current.user.id===expectedUserId;
+   }
 
    const{data:refreshed,error:refreshError}=await supabase.auth.refreshSession();
    if(refreshError||!refreshed.session)return false;
-   const{error:verifiedError}=await supabase.auth.getUser();
-   return !verifiedError;
+   if(expectedUserId&&refreshed.session.user.id!==expectedUserId)return false;
+   const{data:verified,error:verifiedError}=await supabase.auth.getUser();
+   return !verifiedError&&Boolean(verified.user)&&(!expectedUserId||verified.user.id===expectedUserId);
   }catch{return false;}
  })();
  try{return await reconnectCheck;}finally{reconnectCheck=null;}
