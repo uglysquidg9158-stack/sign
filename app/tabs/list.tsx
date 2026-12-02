@@ -30,15 +30,17 @@ export default function List(){
    if(!me){router.replace('/signIn');return;}
    setCurrentAccountId(me.id);setIsAdmin(me.accountType==='admin');
    const cached=await getLocalAccounts();setAccounts(cached);
-   try{
-    const remote=await getAccounts();
-    const local=await getLocalAccounts();
-    const localById=new Map(local.map(account=>[account.id,account]));
-    const merged=remote.map(account=>({...account,pending:localById.get(account.id)?.pending??0}));
-    const remoteIds=new Set(remote.map(account=>account.id));
-    for(const account of local){if(account.pending===1&&!remoteIds.has(account.id))merged.push(account);}
-    setAccounts(merged);
-   }catch(e){console.log('Showing locally saved accounts while offline:',e);}
+   if(await isServerReachable()){
+    try{
+     const remote=await getAccounts();
+     const local=await getLocalAccounts();
+     const localById=new Map(local.map(account=>[account.id,account]));
+     const merged=remote.map(account=>({...account,pending:localById.get(account.id)?.pending??0}));
+     const remoteIds=new Set(remote.map(account=>account.id));
+     for(const account of local){if(account.pending===1&&!remoteIds.has(account.id))merged.push(account);}
+     setAccounts(merged);
+    }catch(e){console.log('Showing locally saved accounts after server request failed:',e);}
+   }
   }catch(e){console.error(e);Alert.alert('Error','Could not load accounts.');}
   finally{setLoading(false);}
  },[]);
