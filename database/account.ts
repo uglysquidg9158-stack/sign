@@ -9,7 +9,20 @@ const map=(r:Row):Account=>({id:r.id,name:r.name,email:r.email,username:r.userna
 const toLocal=(a:Account):LocalAccount=>({...a});
 export function validateUsername(v:string):string|null{if(!v.trim())return'Username is required.';if(v.length<4)return'Username must contain at least 4 characters.';if(!/^[a-zA-Z0-9_]+$/.test(v))return'Username can only contain letters, numbers and underscores.';return null;}
 export function validatePassword(v:string):string|null{if(!v)return'Password is required.';if(v.length<8)return'Password must contain at least 8 characters.';if(!/[A-Z]/.test(v))return'Password must contain an uppercase letter.';if(!/[a-z]/.test(v))return'Password must contain a lowercase letter.';if(!/[0-9]/.test(v))return'Password must contain a number.';return null;}
-export async function registerAccount(name:string,email:string,username:string,password:string):Promise<void>{const u=validateUsername(username);if(u)throw new Error(u);const p=validatePassword(password);if(p)throw new Error(p);if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))throw new Error('Enter a valid email address.');const{error}=await supabase.auth.signUp({email:email.trim(),password,options:{data:{name:name.trim(),username:username.trim().toLowerCase()}}});if(error)throw error;}
+export async function registerAccount(name:string,email:string,username:string,password:string):Promise<void>{
+ const u=validateUsername(username);if(u)throw new Error(u);
+ const p=validatePassword(password);if(p)throw new Error(p);
+ if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim()))throw new Error('Enter a valid email address.');
+ const started=Date.now();
+ try{
+  const{error}=await supabase.auth.signUp({email:email.trim(),password,options:{data:{name:name.trim(),username:username.trim().toLowerCase()}}});
+  if(error)throw error;
+  console.info(`[signup] Supabase Auth completed in ${Date.now()-started}ms`);
+ }catch(error){
+  console.warn(`[signup] Supabase Auth failed after ${Date.now()-started}ms`);
+  throw error;
+ }
+}
 export async function loginAccount(email:string,password:string):Promise<LoginResult>{
  if(!email.trim()||!password)return{success:false,message:'Enter your email and password.'};
  const{data:authData,error:authError}=await supabase.auth.signInWithPassword({email:email.trim(),password});
@@ -19,14 +32,18 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
  const account=map(data as Row); await cacheCurrentAccount(toLocal(account)); return{success:true,account};
 }
 export async function getLoggedInAccount():Promise<Account|null>{
- try {
-  const{data:u,error:ue}=await supabase.auth.getUser();
-  if(!ue&&u.user){
-   const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',u.user.id).single();
-   if(!error&&data){const a=map(data as Row);await cacheCurrentAccount(toLocal(a));return a;}
-  }
- } catch { /* Offline: use the last profile saved after a successful login. */ }
- const cached=await getCachedCurrentAccount(); return cached?{id:cached.id,name:cached.name,email:cached.email,username:cached.username,accountType:cached.accountType}:null;
+ // The cached profile is the local identity for offline screens. Do not make
+ // every screen wait for auth.getUser(), which requires a network round trip.
+ const cached=await getCachedCurrentAccount();
+ if(cached)return{id:cached.id,name:cached.name,email:cached.email,username:cached.username,accountType:cached.accountType};
+ try{
+  const{data:sessionData}=await supabase.auth.getSession();
+  const user=sessionData.session?.user;
+  if(!user)return null;
+  const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',user.id).single();
+  if(error||!data)return null;
+  const account=map(data as Row);await cacheCurrentAccount(toLocal(account));return account;
+ }catch{return null;}
 }
 export async function clearUserSession():Promise<void>{
  const{error}=await supabase.auth.signOut({scope:'local'});
@@ -67,12 +84,12 @@ export async function deleteAdminAccount(id:string):Promise<void>{
  if(error)throw await getFunctionError(error);if(data?.error)throw new Error(data.error);
 }
 
-export async function isServerReachable():Promise<boolean>{
+export async function isServerReachable(timeoutMs=1500):Promise<boolean>{
  const url=process.env.EXPO_PUBLIC_SUPABASE_URL;
  const key=process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
  if(!url||!key)return false;
  const controller=new AbortController();
- const timeout=setTimeout(()=>controller.abort(),5000);
+ const timeout=setTimeout(()=>controller.abort(),timeoutMs);
  try{
   const response=await fetch(`${url}/auth/v1/health`,{headers:{apikey:key},signal:controller.signal});
   return response.ok;
