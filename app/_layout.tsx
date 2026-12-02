@@ -7,51 +7,67 @@ import { restoreServerSession } from '../database/account';
 
 export default function RootLayout() {
     useEffect(() => {
-        let wasOnline: boolean | null = null;
         let disposed = false;
+        let online: boolean | null = null;
+        let recovery: Promise<void> | null = null;
 
-        const checkNetwork = async () => {
-            try {
-                const state = await Network.getNetworkStateAsync();
-                const online = state.isConnected === true && state.isInternetReachable !== false;
-                const isInitialCheck = wasOnline === null;
-                const connectionRestored = wasOnline === false && online;
-                if (!disposed && online && (isInitialCheck || connectionRestored)) {
-                    // On startup or when connectivity returns, refresh the saved server session.
-                    void restoreServerSession();
-                }
-                if (!disposed) wasOnline = online;
-            } catch {
-                // Leave the last known state unchanged if Android cannot report it.
+        const applyConnectivity = async (connected: boolean, internetReachable?: boolean | null) => {
+            if (disposed) return;
+            // A Wi-Fi/mobile connection without confirmed internet is still offline
+            // for Supabase. Do not let auto-refresh consume retries while disconnected.
+            const nextOnline = connected && internetReachable === true;
+            const wasOnline = online;
+            online = nextOnline;
+
+            if (!nextOnline) {
+                if (Platform.OS !== 'web') await supabase.auth.stopAutoRefresh();
+                return;
+            }
+
+            if (Platform.OS !== 'web' && AppState.currentState === 'active') {
+                await supabase.auth.startAutoRefresh();
+            }
+
+            if (wasOnline !== true && !recovery) {
+                recovery = (async () => {
+                    try {
+                        // Revalidate the persisted refresh token once internet is back.
+                        await restoreServerSession();
+                    } finally {
+                        recovery = null;
+                    }
+                })();
+                await recovery;
             }
         };
 
-        void checkNetwork();
+        const readConnectivity = async () => {
+            try {
+                const state = await Network.getNetworkStateAsync();
+                await applyConnectivity(state.isConnected === true, state.isInternetReachable);
+            } catch {
+                // Do not assume online when Android cannot confirm internet access.
+            }
+        };
+
+        void readConnectivity();
         const networkSubscription = Network.addNetworkStateListener((state) => {
-            const online = state.isConnected === true && state.isInternetReachable !== false;
-            if (online && wasOnline === false) void restoreServerSession();
-            wasOnline = online;
+            void applyConnectivity(state.isConnected === true, state.isInternetReachable);
         });
 
-        let appSubscription: ReturnType<typeof AppState.addEventListener> | undefined;
-        if (Platform.OS !== 'web') {
-            if (AppState.currentState === 'active') void supabase.auth.startAutoRefresh();
-            appSubscription = AppState.addEventListener('change', (state) => {
-                if (state === 'active') {
-                    void supabase.auth.startAutoRefresh();
-                    void checkNetwork();
-                    // Also re-check on foreground in case Android missed a network event.
-                    void restoreServerSession();
-                } else {
-                    void supabase.auth.stopAutoRefresh();
-                }
-            });
-        }
+        const appSubscription = AppState.addEventListener('change', (state) => {
+            if (state === 'active') {
+                void readConnectivity();
+            } else if (Platform.OS !== 'web') {
+                void supabase.auth.stopAutoRefresh();
+            }
+        });
 
         return () => {
             disposed = true;
             networkSubscription.remove();
-            appSubscription?.remove();
+            appSubscription.remove();
+            if (Platform.OS !== 'web') void supabase.auth.stopAutoRefresh();
         };
     }, []);
 
