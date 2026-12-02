@@ -29,21 +29,44 @@ export default function List(){
    const me=await getLoggedInAccount();
    if(!me){router.replace('/signIn');return;}
    setCurrentAccountId(me.id);setIsAdmin(me.accountType==='admin');
-   const cached=await getLocalAccounts();setAccounts(cached);
-   // Show locally saved accounts immediately; do not keep the whole screen
-   // behind a loading state while the remote refresh is in progress.
-   setLoading(false);
+
+   // Read the offline list in the background. SQLite initialization or migrations
+   // must not prevent the online list from appearing.
+   const localPromise=getLocalAccounts().then(local=>{
+    setAccounts(local);
+    setLoading(false);
+    return local;
+   }).catch(error=>{
+    console.log('Could not read the local account cache:',error);
+    setLoading(false);
+    return [];
+   });
+
    try{
     const remote=await getAccounts();
-    const local=await getLocalAccounts();
-    const localById=new Map(local.map(account=>[account.id,account]));
-    const merged=remote.map(account=>({...account,pending:localById.get(account.id)?.pending??0}));
-    const remoteIds=new Set(remote.map(account=>account.id));
-    for(const account of local){if(account.pending===1&&!remoteIds.has(account.id))merged.push({...account,pending:account.pending??1});}
-    setAccounts(merged);
-   }catch(e){console.log('Showing locally saved accounts while offline:',e);}
-  }catch(e){console.error(e);Alert.alert('Error','Could not load accounts.');}
-  finally{setLoading(false);}
+    setAccounts(remote);
+    setLoading(false);
+
+    // Preserve locally-created records that have not reached the server yet.
+    void localPromise.then(local=>{
+     const localById=new Map(local.map(account=>[account.id,account]));
+     const remoteIds=new Set(remote.map(account=>account.id));
+     const merged=remote.map(account=>({...account,pending:localById.get(account.id)?.pending??0}));
+     for(const account of local){
+      if(account.pending===1&&!remoteIds.has(account.id))merged.push({...account,pending:account.pending??1});
+     }
+     setAccounts(merged);
+    });
+   }catch(error){
+    console.log('Showing locally saved accounts while offline:',error);
+    void localPromise.then(local=>setAccounts(local));
+   }
+  }catch(error){
+   console.error(error);
+   Alert.alert('Error','Could not load accounts.');
+  }finally{
+   setLoading(false);
+  }
  },[]);
  const checkConnection=useCallback(async()=>{setConnectionStatus(await isServerReachable()?'online':'offline');},[]);
  useFocusEffect(useCallback(()=>{
