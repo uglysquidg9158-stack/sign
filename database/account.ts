@@ -174,10 +174,16 @@ export async function restoreServerSession():Promise<boolean>{
    if(!await isServerReachable())return false;
    const{data:stored,error:storedError}=await supabase.auth.getSession();
    if(storedError||!stored.session?.refresh_token)return false;
+
+   // Prefer the current access token. Refresh only when the server says it is
+   // expired/invalid; rotating refresh tokens on every sync can race auto-refresh.
+   const{error:userError}=await supabase.auth.getUser();
+   if(!userError)return true;
+
    const{data:refreshed,error:refreshError}=await supabase.auth.refreshSession();
    if(refreshError||!refreshed.session)return false;
-   const{error:userError}=await supabase.auth.getUser();
-   return !userError;
+   const{error:verifiedError}=await supabase.auth.getUser();
+   return !verifiedError;
   }catch{return false;}
  })();
  try{return await reconnectCheck;}finally{reconnectCheck=null;}
