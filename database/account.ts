@@ -43,7 +43,7 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
  try{
   const network=await Promise.race([
    Network.getNetworkStateAsync(),
-   new Promise<null>(resolve=>setTimeout(()=>resolve(null),750)),
+   new Promise<null>(resolve=>setTimeout(()=>resolve(null),250)),
   ]);
   if(network && (network.isConnected===false||network.isInternetReachable===false)){
    return offlineLogin(normalizedEmail,password);
