@@ -48,6 +48,24 @@ jobs:
       - name: Generate native Android project
         run: npx expo prebuild --platform android --no-install --clean
 
+      - name: Disable unnecessary Foojay JDK auto-resolver
+        run: |
+          # GitHub Actions already installs and selects Temurin JDK 17 above.
+          # This resolver is only needed for downloading alternate JDK toolchains.
+          # Its plugin marker resolution is failing in CI, so remove only that
+          # optional plugin declaration from the generated dependency settings.
+          SETTINGS="node_modules/@react-native/gradle-plugin/settings.gradle.kts"
+          if [ -f "$SETTINGS" ]; then
+            sed -i '/foojay-resolver-convention/d' "$SETTINGS"
+          else
+            echo "Expected React Native Gradle settings file was not found"
+            exit 1
+          fi
+          if grep -q 'foojay-resolver-convention' "$SETTINGS"; then
+            echo "Foojay resolver declaration was not removed"
+            exit 1
+          fi
+
       - name: Build standalone release APK
         working-directory: android
         run: |
