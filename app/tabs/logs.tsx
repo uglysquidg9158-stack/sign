@@ -18,15 +18,26 @@ export default function Logs() {
   const refresh=useCallback(async()=>{
     const account=await getLoggedInAccount();
     if(!account){setStatus('Sign in to view your activity logs.');setLoading(false);return;}
-    const {data:remoteLogs}=await supabase.from('activity_logs')
-      .select('client_id,user_id,action,details,created_at')
-      .order('created_at',{ascending:false});
-    if(remoteLogs)await saveRemoteLogs(remoteLogs);
+    // Render the device's copy first. A slow or unreachable server must not
+    // hold the activity screen behind a network request.
     const [items,operations]=await Promise.all([
       readLogs(account.id,account.accountType==='admin'),
       getPendingOperations(account.id)
     ]);
     setLogs(items);setPending(operations);setLoading(false);
+
+    if(await isServerReachable()){
+      const {data:remoteLogs,error}=await supabase.from('activity_logs')
+        .select('client_id,user_id,action,details,created_at')
+        .order('created_at',{ascending:false});
+      if(error){
+        if(!syncLockRef.current)setStatus(`Could not refresh server activity: ${error.message}`);
+      }else if(remoteLogs){
+        await saveRemoteLogs(remoteLogs);
+        const updated=await readLogs(account.id,account.accountType==='admin');
+        setLogs(updated);
+      }
+    }
   },[]);
 
   const sync=useCallback(async()=>{
