@@ -43,7 +43,7 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
  try{
   const network=await Promise.race([
    Network.getNetworkStateAsync(),
-   new Promise<null>(resolve=>setTimeout(()=>resolve(null),2500)),
+   new Promise<null>(resolve=>setTimeout(()=>resolve(null),750)),
   ]);
   if(network && (network.isConnected===false||network.isInternetReachable===false)){
    return offlineLogin(normalizedEmail,password);
@@ -81,9 +81,13 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
  void cacheCurrentAccount(toLocal(account)).catch(error=>console.warn('Could not cache current account:',error));
  // Save the offline verifier in the background. The server has already authenticated
  // the user, so password derivation must not delay navigation into the app.
- void saveOfflineLogin(normalizedEmail,password,account).catch(error=>{
-  console.warn('Could not save offline sign-in credentials:',error);
- });
+ // PBKDF2 is intentionally deferred until after the screen transition so its
+ // CPU work does not compete with the user's first interaction in the app.
+ setTimeout(()=>{
+  void saveOfflineLogin(normalizedEmail,password,account).catch(error=>{
+   console.warn('Could not save offline sign-in credentials:',error);
+  });
+ },1500);
  return{success:true,account,offline:false};
 }
 export async function getLoggedInAccount():Promise<Account|null>{
