@@ -30,7 +30,7 @@ const fetchWithTimeout: typeof fetch = async (input, init) => {
     const requestHeaders = new Headers(inputHeaders);
     new Headers(init?.headers).forEach((value, name) => requestHeaders.set(name, value));
     const authorization = requestHeaders.get('Authorization');
-    const bearerToken = authorization?.replace(/^Bearer\\s+/i, '').trim();
+    const bearerToken = authorization?.replace(/^Bearer\s+/i, '').trim();
     if (!bearerToken || bearerToken === key) {
       throw new Error('A valid signed-in Supabase session is required before accessing private account and activity data.');
     }
