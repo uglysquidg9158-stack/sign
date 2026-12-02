@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextI
 import { supabase } from '../../lib/supabase';
 import * as Network from 'expo-network';
 import { useFocusEffect } from 'expo-router';
-import { getLoggedInAccount, createAdminAccount, updateAdminAccount, deleteAdminAccount, restoreServerSession } from '../../database/account';
+import { getLoggedInAccount, createAdminAccount, updateAdminAccount, deleteAdminAccount, isServerReachable, restoreServerSession } from '../../database/account';
 import { addLog, finishCreate, finishDelete, finishOperation, getPendingOperations, getUnsyncedLogs, markAccountSynced, markLogsSynced, readLogs, saveRemoteLogs, setOperationError, type ActivityLog, type PendingOperation } from '../../database/offline';
 
 export default function Logs() {
