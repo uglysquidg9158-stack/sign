@@ -165,33 +165,39 @@ export async function hasServerSession():Promise<boolean>{
  }catch{return false;}
 }
 
-// Revalidate the persisted server session after connectivity returns. This uses
-// the saved refresh token; it never asks the user to log out or re-enter a password.
-let reconnectCheck:Promise<boolean>|null=null;
+// Revalidate the persisted server session after connectivity returns. All
+// callers share one recovery operation to avoid racing refresh-token rotation.
+// The operation returns the authenticated user ID; each caller independently
+// checks that ID against the local account it intends to sync.
+let reconnectCheck:Promise<string|null>|null=null;
 export async function restoreServerSession(expectedUserId?:string):Promise<boolean>{
- if(reconnectCheck)return reconnectCheck;
- reconnectCheck=(async()=>{
-  try{
-   if(!await isServerReachable())return false;
-   const{data:stored,error:storedError}=await supabase.auth.getSession();
-   if(storedError||!stored.session?.refresh_token)return false;
-   if(expectedUserId&&stored.session.user.id!==expectedUserId)return false;
+ if(!reconnectCheck){
+  reconnectCheck=(async():Promise<string|null>=>{
+   try{
+    if(!await isServerReachable())return null;
+    const{data:stored,error:storedError}=await supabase.auth.getSession();
+    if(storedError||!stored.session?.refresh_token||!stored.session.user?.id)return null;
 
-   // Prefer the current access token. Refresh only when the server says it is
-   // expired/invalid; rotating refresh tokens on every sync can race auto-refresh.
-   const{data:current,error:userError}=await supabase.auth.getUser();
-   if(!userError&&current.user){
-    return !expectedUserId||current.user.id===expectedUserId;
-   }
+    // Do not rotate a refresh token unnecessarily. Verify the current token
+    // first, and only refresh it if Supabase rejects it.
+    const{data:current,error:userError}=await supabase.auth.getUser();
+    if(!userError&&current.user?.id)return current.user.id;
 
-   const{data:refreshed,error:refreshError}=await supabase.auth.refreshSession();
-   if(refreshError||!refreshed.session)return false;
-   if(expectedUserId&&refreshed.session.user.id!==expectedUserId)return false;
-   const{data:verified,error:verifiedError}=await supabase.auth.getUser();
-   return !verifiedError&&Boolean(verified.user)&&(!expectedUserId||verified.user.id===expectedUserId);
-  }catch{return false;}
- })();
- try{return await reconnectCheck;}finally{reconnectCheck=null;}
+    const{data:refreshed,error:refreshError}=await supabase.auth.refreshSession();
+    if(refreshError||!refreshed.session?.user?.id)return null;
+    const{data:verified,error:verifiedError}=await supabase.auth.getUser();
+    if(verifiedError||!verified.user?.id)return null;
+    return verified.user.id;
+   }catch{return null;}
+  })();
+ }
+ const pending=reconnectCheck;
+ try{
+  const authenticatedUserId=await pending;
+  return Boolean(authenticatedUserId)&&(!expectedUserId||authenticatedUserId===expectedUserId);
+ }finally{
+  if(reconnectCheck===pending)reconnectCheck=null;
+ }
 }
 
 export async function isServerReachable():Promise<boolean>{
