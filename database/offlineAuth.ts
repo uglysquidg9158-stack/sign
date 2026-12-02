@@ -1,15 +1,15 @@
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import type { Account } from './account';
 
-const PBKDF2_ITERATIONS = 310_000;
 const MAX_OFFLINE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const ALGORITHM = 'securestore-sha256-v1';
 
 type OfflineCredential = {
+  algorithm?: string;
   salt: string;
+  pepper?: string;
   verifier: string;
   savedAt: number;
   account: Account;
@@ -23,12 +23,14 @@ async function storageKey(email: string): Promise<string> {
   return `offline_login_${digest.slice(0, 32)}`;
 }
 
-async function deriveVerifier(password: string, salt: Uint8Array): Promise<Uint8Array> {
-  return pbkdf2Async(sha256, utf8ToBytes(password), salt, {
-    c: PBKDF2_ITERATIONS,
-    dkLen: 32,
-    asyncTick: 25,
-  });
+// SecureStore is backed by the platform's protected storage. A per-record random
+// pepper plus a random salt avoids expensive JavaScript PBKDF2 work on the UI thread.
+// The digest itself runs in Expo's native crypto implementation.
+async function deriveVerifier(password: string, salt: string, pepper: string): Promise<string> {
+  return Crypto.digestStringAsync(
+    Crypto.CryptoDigestAlgorithm.SHA256,
+    `${pepper}:${salt}:${password}`
+  );
 }
 
 export async function saveOfflineLogin(
@@ -36,11 +38,14 @@ export async function saveOfflineLogin(
   password: string,
   account: Account
 ): Promise<void> {
-  const salt = await Crypto.getRandomBytesAsync(16);
-  const verifier = await deriveVerifier(password, salt);
+  const salt = bytesToHex(await Crypto.getRandomBytesAsync(16));
+  const pepper = bytesToHex(await Crypto.getRandomBytesAsync(32));
+  const verifier = await deriveVerifier(password, salt, pepper);
   const record: OfflineCredential = {
-    salt: bytesToHex(salt),
-    verifier: bytesToHex(verifier),
+    algorithm: ALGORITHM,
+    salt,
+    pepper,
+    verifier,
     savedAt: Date.now(),
     account,
   };
@@ -64,7 +69,9 @@ export async function verifyOfflineLogin(
   try {
     record = JSON.parse(stored) as OfflineCredential;
     if (
+      record.algorithm !== ALGORITHM ||
       !record.salt ||
+      !record.pepper ||
       !record.verifier ||
       !record.savedAt ||
       !record.account?.id
@@ -79,14 +86,12 @@ export async function verifyOfflineLogin(
   }
 
   try {
-    const expected = hexToBytes(record.verifier);
-    const actual = await deriveVerifier(password, hexToBytes(record.salt));
-    if (expected.length !== actual.length) return null;
-
-    // Compare every byte so the first mismatching byte does not end the check.
+    const actual = await deriveVerifier(password, record.salt, record.pepper);
+    // Fixed-length hexadecimal digest comparison; do not stop at the first mismatch.
+    if (actual.length !== record.verifier.length) return null;
     let difference = 0;
-    for (let index = 0; index < expected.length; index += 1) {
-      difference |= expected[index] ^ actual[index];
+    for (let index = 0; index < actual.length; index += 1) {
+      difference |= actual.charCodeAt(index) ^ record.verifier.charCodeAt(index);
     }
     return difference === 0 ? record.account : null;
   } catch {
