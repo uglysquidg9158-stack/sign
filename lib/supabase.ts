@@ -11,7 +11,7 @@ if (!url || !key) {
 
 // A stalled request must not leave the sign-in screen spinning indefinitely.
 // Supabase uses this fetch for Auth and database requests.
-const REQUEST_TIMEOUT_MS = 2_500;
+const REQUEST_TIMEOUT_MS = 8_000;
 
 const fetchWithTimeout: typeof fetch = async (input, init) => {
   const controller = new AbortController();
