@@ -158,10 +158,15 @@ export async function deleteAdminAccount(id:string):Promise<void>{
  if(error)throw await getFunctionError(error);if(data?.error)throw new Error(data.error);
 }
 
-export async function hasServerSession():Promise<boolean>{
+export async function hasServerSession(expectedUserId?:string):Promise<boolean>{
  try{
-  const{data,error}=await supabase.auth.getSession();
-  return !error&&Boolean(data.session?.access_token&&data.session.user?.id);
+  const{data:stored,error:storedError}=await supabase.auth.getSession();
+  if(storedError||!stored.session?.access_token||!stored.session.user?.id)return false;
+  if(expectedUserId&&stored.session.user.id!==expectedUserId)return false;
+  // getSession() only reads local storage. getUser() verifies the token with
+  // Supabase, so a stale access token is not mistaken for an online session.
+  const{data,error}=await supabase.auth.getUser();
+  return !error&&Boolean(data.user?.id)&&(!expectedUserId||data.user?.id===expectedUserId);
  }catch{return false;}
 }
 
@@ -182,6 +187,10 @@ export async function restoreServerSession(expectedUserId?:string):Promise<boole
     // first, and only refresh it if Supabase rejects it.
     const{data:current,error:userError}=await supabase.auth.getUser();
     if(!userError&&current.user?.id)return current.user.id;
+    // A transient network failure is not evidence that the refresh token is
+    // invalid. Do not rotate a refresh token when the verification request
+    // merely failed to reach Auth.
+    if(userError&&isNetworkFailure(userError))return null;
 
     const{data:refreshed,error:refreshError}=await supabase.auth.refreshSession();
     if(refreshError||!refreshed.session?.user?.id)return null;
