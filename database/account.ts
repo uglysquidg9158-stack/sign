@@ -7,6 +7,8 @@ export type AccountType='user'|'admin';
 export type Account={id:string;name:string;email:string;username:string;accountType:AccountType;pending?:number};
 export type LoginResult={success:boolean;account?:Account;message?:string;offline?:boolean};
 type Row={id:string;name:string;email:string;username:string;role:AccountType};
+// Keeps the just-authenticated account available during navigation, without waiting for SQLite.
+let lastAuthenticatedAccount: Account | null = null;
 const map=(r:Row):Account=>({id:r.id,name:r.name,email:r.email,username:r.username,accountType:r.role});
 const toLocal=(a:Account):LocalAccount=>({...a});
 export function validateUsername(v:string):string|null{if(!v.trim())return'Username is required.';if(v.length<4)return'Username must contain at least 4 characters.';if(!/^[a-zA-Z0-9_]+$/.test(v))return'Username can only contain letters, numbers and underscores.';return null;}
@@ -25,7 +27,8 @@ async function offlineLogin(email:string,password:string):Promise<LoginResult>{
   if(!account)return{success:false,message:'No offline sign-in is saved for this account on this device yet. After installing this version, connect to the internet and sign in successfully once. Offline sign-in expires after 30 days.'};
   const{error:signOutError}=await supabase.auth.signOut({scope:'local'});
   if(signOutError)throw signOutError;
-  await cacheCurrentAccount(toLocal(account));
+  lastAuthenticatedAccount=account;
+  void cacheCurrentAccount(toLocal(account)).catch(error=>console.warn('Could not cache offline account:',error));
   return{success:true,account,offline:true};
  }catch(error){
   console.warn('Offline sign-in could not read the secure credential:',error);
@@ -73,7 +76,9 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
  const account=map(data as Row);
  // SQLite caching is useful for later offline access, but it should not delay
  // a login that Supabase has already approved.
- await cacheCurrentAccount(toLocal(account));
+ lastAuthenticatedAccount=account;
+ // Local SQLite startup/migrations must never hold the sign-in spinner open.
+ void cacheCurrentAccount(toLocal(account)).catch(error=>console.warn('Could not cache current account:',error));
  // Save the offline verifier in the background. The server has already authenticated
  // the user, so password derivation must not delay navigation into the app.
  void saveOfflineLogin(normalizedEmail,password,account).catch(error=>{
@@ -82,33 +87,45 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
  return{success:true,account,offline:false};
 }
 export async function getLoggedInAccount():Promise<Account|null>{
+ // After login, return the in-memory account immediately. SQLite persistence is
+ // deliberately background work and must not block the first screen transition.
+ if(lastAuthenticatedAccount)return{...lastAuthenticatedAccount};
  try {
-  // getSession reads the locally stored session. The login flow has already
-  // authenticated online and cached this user's profile, so avoid another
-  // network getUser() + profiles query during the immediate screen transition.
   const{data,error}=await supabase.auth.getSession();
   if(!error&&data.session?.user){
    const cached=await getCachedCurrentAccount();
    if(cached?.id===data.session.user.id){
-    return{id:cached.id,name:cached.name,email:cached.email,username:cached.username,accountType:cached.accountType};
+    const account:Account={id:cached.id,name:cached.name,email:cached.email,username:cached.username,accountType:cached.accountType};
+    lastAuthenticatedAccount=account;
+    return account;
    }
    const{data:profile,error:profileError}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',data.session.user.id).single();
-   if(!profileError&&profile){const account=map(profile as Row);await cacheCurrentAccount(toLocal(account));return account;}
+   if(!profileError&&profile){
+    const account=map(profile as Row);
+    lastAuthenticatedAccount=account;
+    void cacheCurrentAccount(toLocal(account)).catch(cacheError=>console.warn('Could not cache current account:',cacheError));
+    return account;
+   }
   }
  } catch { /* Offline: use the last profile saved after a successful login. */ }
  const cached=await getCachedCurrentAccount();
- return cached?{id:cached.id,name:cached.name,email:cached.email,username:cached.username,accountType:cached.accountType}:null;
+ if(!cached)return null;
+ const account:Account={id:cached.id,name:cached.name,email:cached.email,username:cached.username,accountType:cached.accountType};
+ lastAuthenticatedAccount=account;
+ return account;
 }
 export async function clearUserSession():Promise<void>{
  const{error}=await supabase.auth.signOut({scope:'local'});
  if(error)throw error;
+ lastAuthenticatedAccount=null;
  await clearCachedCurrentAccount();
 }
 export async function getAccounts():Promise<Account[]>{
  const{data,error}=await supabase.from('profiles').select('id,name,email,username,role').order('created_at',{ascending:false});
  if(error)throw error;
  const accounts=(data??[]).map(r=>map(r as Row));
- await saveLocalAccounts(accounts);
+ // Return the server result immediately; persisting the offline copy is secondary.
+ void saveLocalAccounts(accounts).catch(cacheError=>console.warn('Could not cache account list:',cacheError));
  return accounts;
 }
 async function getFunctionError(error: unknown): Promise<Error> {
