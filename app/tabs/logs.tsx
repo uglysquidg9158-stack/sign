@@ -38,7 +38,7 @@ export default function Logs() {
       if(!account)throw new Error('Your saved sign-in session is unavailable. Sign in again while online.');
       // Restore/refresh the saved server session before attempting queued writes.
       // Offline-only sign-in has no server session; a previously online session is preserved.
-      if(!await restoreServerSession(account.id))throw new Error('No valid server session is available. Sign in online once to enable automatic syncing after offline use.');
+      if(!await restoreServerSession(account.id))throw new Error('Could not restore a valid server session for this account. Your offline changes are still saved; check your connection and try syncing again.');
 
       const operations=await getPendingOperations(account.id);
       const startingUnsynced=await getUnsyncedLogs(account.id);
@@ -111,12 +111,13 @@ export default function Logs() {
     const interval=setInterval(()=>syncRef.current(),30000);
     const subscription=AppState.addEventListener('change',state=>{if(state==='active')syncRef.current();});
     const networkSubscription=Network.addNetworkStateListener(state=>{
-      // Only wake sync after Android confirms internet access. The callback can
-      // fire first for Wi-Fi association, before DNS/internet is actually ready.
-      if(state.isConnected===true&&state.isInternetReachable===true){
-        void Network.getNetworkStateAsync().then(latest=>{
-          if(latest.isConnected===true&&latest.isInternetReachable===true){
-            void syncRef.current();
+      // Reachability may temporarily be null on Android after reconnecting.
+      // Probe the actual Supabase endpoint before waking the sync queue.
+      if(state.isConnected===true&&state.isInternetReachable!==false){
+        void Network.getNetworkStateAsync().then(async latest=>{
+          if(latest.isConnected===true&&latest.isInternetReachable!==false){
+            const reachable=await isServerReachable();
+            if(reachable)void syncRef.current();
           }
         }).catch(()=>{});
       }
