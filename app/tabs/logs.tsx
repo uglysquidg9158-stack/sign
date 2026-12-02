@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import { useFocusEffect } from 'expo-router';
-import { getLoggedInAccount, createAdminAccount, updateAdminAccount, deleteAdminAccount } from '../../database/account';
+import { getLoggedInAccount, createAdminAccount, updateAdminAccount, deleteAdminAccount, isServerReachable } from '../../database/account';
 import { addLog, finishCreate, finishDelete, finishOperation, getPendingOperations, getUnsyncedLogs, markAccountSynced, markLogsSynced, readLogs, saveRemoteLogs, setOperationError, type ActivityLog, type PendingOperation } from '../../database/offline';
 
 export default function Logs() {
@@ -12,32 +12,57 @@ export default function Logs() {
   const [loading,setLoading]=useState(true);
   const [syncing,setSyncing]=useState(false);
   const [status,setStatus]=useState('Changes are saved on this device first.');
+  const syncLock=useRef(false);
 
   const refresh=useCallback(async()=>{
-    const account=await getLoggedInAccount();
-    if(!account){setStatus('Sign in to view your activity logs.');setLoading(false);return;}
-    const {data:remoteLogs}=await supabase.from('activity_logs')
-      .select('client_id,user_id,action,details,created_at')
-      .order('created_at',{ascending:false});
-    if(remoteLogs)await saveRemoteLogs(remoteLogs);
-    const [items,operations]=await Promise.all([
-      readLogs(account.id,account.accountType==='admin'),
-      getPendingOperations(account.id)
-    ]);
-    setLogs(items);setPending(operations);setLoading(false);
+    try{
+      const account=await getLoggedInAccount();
+      if(!account){setStatus('Sign in to view your activity logs.');setLoading(false);return;}
+      // Render the local log immediately. A disconnected device should never
+      // wait for a Supabase request just to show records already on SQLite.
+      const [localItems,operations]=await Promise.all([
+        readLogs(account.id,account.accountType==='admin'),
+        getPendingOperations(account.id)
+      ]);
+      setLogs(localItems);setPending(operations);setLoading(false);
+
+      if(!await isServerReachable())return;
+      let query=supabase.from('activity_logs')
+        .select('client_id,user_id,action,details,created_at')
+        .order('created_at',{ascending:false});
+      if(account.accountType!=='admin')query=query.eq('user_id',account.id);
+      const {data:remoteLogs,error}=await query;
+      if(error)throw error;
+      if(remoteLogs)await saveRemoteLogs(remoteLogs);
+      const [updatedItems,updatedOperations]=await Promise.all([
+        readLogs(account.id,account.accountType==='admin'),
+        getPendingOperations(account.id)
+      ]);
+      setLogs(updatedItems);setPending(updatedOperations);
+    }catch(error){
+      console.warn('Could not refresh remote activity logs:',error);
+      setLoading(false);
+    }
   },[]);
 
   const sync=useCallback(async()=>{
-    if(syncing)return;
+    if(syncLock.current)return;
+    syncLock.current=true;
     setSyncing(true);setStatus('Checking connection…');
     try {
+      // Check reachability before touching auth or any Supabase endpoint.
+      // The check is bounded to 1.5 seconds, so offline retries stay quick.
+      if(!await isServerReachable()){
+        setStatus('Offline. Your changes remain saved on this device and will be ready to sync when connected.');
+        return;
+      }
       const account=await getLoggedInAccount();
       if(!account)throw new Error('Your saved sign-in session is unavailable. Sign in again while online.');
+      // getSession reads the persisted session locally. The Edge Function and
+      // PostgREST verify the token on the actual write; an extra getUser call
+      // here would add another network round trip without improving safety.
       const {data:sessionData}=await supabase.auth.getSession();
       if(!sessionData.session)throw new Error('Reconnect and sign in before synchronizing.');
-      // A verified request confirms both connectivity and a valid server session.
-      const {error:authError}=await supabase.auth.getUser();
-      if(authError)throw authError;
 
       const operations=await getPendingOperations(account.id);
       const startingUnsynced=await getUnsyncedLogs(account.id);
@@ -66,20 +91,21 @@ export default function Logs() {
           await setOperationError(op.id,message);
           setStatus(`Sync paused: ${message}`);
           blocked=true;
-          break; // Keep later changes queued until this operation succeeds.
+          break;
         }
       }
 
       const unsynced=await getUnsyncedLogs(account.id);
       if(unsynced.length){
-        await supabase.from('activity_logs').upsert(
+        const {error}=await supabase.from('activity_logs').upsert(
           unsynced.map(log=>({user_id:account.id,client_id:log.client_id,action:log.action,details:log.details,created_at:log.created_at})),
           {onConflict:'user_id,client_id',ignoreDuplicates:true}
-        ).then(({error})=>{if(error)throw error;});
+        );
+        if(error)throw error;
         await markLogsSynced(unsynced.map(log=>log.id));
       }
-      if(hadWork) await addLog(account.id,'Synchronization',`Sync processed ${completed} queued account change(s).`);
-      // Include the synchronization event in the server history too.
+      if(hadWork)await addLog(account.id,'Synchronization',`Sync processed ${completed} queued account change(s).`);
+      // Upload the synchronization event as well, if one was just created.
       const latest=await getUnsyncedLogs(account.id);
       if(latest.length){
         const {error}=await supabase.from('activity_logs').upsert(
@@ -95,10 +121,11 @@ export default function Logs() {
     }catch(error:any){
       setStatus(error?.message||'Could not synchronize. Your local changes are still saved.');
     }finally{
+      syncLock.current=false;
       setSyncing(false);
       await refresh();
     }
-  },[syncing,passwords,refresh]);
+  },[passwords,refresh]);
 
   const syncRef=useRef(sync);
   useEffect(()=>{syncRef.current=sync;},[sync]);
@@ -109,7 +136,7 @@ export default function Logs() {
     const interval=setInterval(()=>syncRef.current(),30000);
     const subscription=AppState.addEventListener('change',state=>{if(state==='active')syncRef.current();});
     return()=>{clearInterval(interval);subscription.remove();};
-  },[refresh]);
+  },[]);
 
   return <View style={styles.container}>
     <Text style={styles.heading}>Activity Logs</Text>
