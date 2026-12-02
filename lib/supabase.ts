@@ -25,10 +25,14 @@ const fetchWithTimeout: typeof fetch = async (input, init) => {
       : input.url;
   const inputHeaders = typeof input === 'string' || input instanceof URL ? undefined : input.headers;
   if (requestUrl.includes('/rest/v1/')) {
-    const requestHeaders = new Headers(init?.headers ?? inputHeaders);
+    // Merge both sources: fetch(Request, init) can carry the bearer token on
+    // the Request while init adds headers such as Prefer or Content-Type.
+    const requestHeaders = new Headers(inputHeaders);
+    new Headers(init?.headers).forEach((value, name) => requestHeaders.set(name, value));
     const authorization = requestHeaders.get('Authorization');
-    if (!authorization || authorization === `Bearer ${key}`) {
-      throw new Error('A valid signed-in session is required to access account and activity data.');
+    const bearerToken = authorization?.replace(/^Bearer\\s+/i, '').trim();
+    if (!bearerToken || bearerToken === key) {
+      throw new Error('A valid signed-in Supabase session is required before accessing private account and activity data.');
     }
   }
 
