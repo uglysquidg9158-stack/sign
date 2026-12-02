@@ -1,7 +1,7 @@
 import React,{useCallback,useState}from'react';
 import{View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions,KeyboardAvoidingView,Platform}from'react-native';
 import{router,useFocusEffect}from'expo-router';
-import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable,validateUsername}from'../../database/account';
+import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable,hasActiveSession,validateUsername}from'../../database/account';
 import{addLog,getLocalAccounts,queueCreate,queueUpdate,queueDelete,localId}from'../../database/offline';
 
 export default function List(){
@@ -30,7 +30,7 @@ export default function List(){
    if(!me){router.replace('/signIn');return;}
    setCurrentAccountId(me.id);setIsAdmin(me.accountType==='admin');
    const cached=await getLocalAccounts();setAccounts(cached);
-   if(await isServerReachable()){
+   if(await hasActiveSession()&&await isServerReachable()){
     try{
      const remote=await getAccounts();
      const local=await getLocalAccounts();
