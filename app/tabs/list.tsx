@@ -42,6 +42,15 @@ export default function List(){
     return [];
    });
 
+   // Connectivity is not authentication. Verify the persisted Supabase
+   // session for this exact account before querying protected tables.
+   const online=await restoreServerSession(me.id);
+   setConnectionStatus(online?'online':'offline');
+   if(!online){
+    await localPromise;
+    return;
+   }
+
    try{
     const remote=await getAccounts();
     setAccounts(remote);
@@ -58,7 +67,7 @@ export default function List(){
      setAccounts(merged);
     });
    }catch(error){
-    console.log('Showing locally saved accounts while offline:',error);
+    console.log('Server account query failed; keeping local accounts:',error);
     void localPromise.then(local=>setAccounts(local));
    }
   }catch(error){
