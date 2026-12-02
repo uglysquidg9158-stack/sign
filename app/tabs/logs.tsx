@@ -26,7 +26,9 @@ export default function Logs() {
     ]);
     setLogs(items);setPending(operations);setLoading(false);
 
-    if(await isServerReachable()){
+    // Connectivity alone is not authentication. Restore and verify the
+    // account's Supabase session before any protected PostgREST request.
+    if(await restoreServerSession(account.id)){
       const {data:remoteLogs,error}=await supabase.from('activity_logs')
         .select('client_id,user_id,action,details,created_at')
         .order('created_at',{ascending:false});
