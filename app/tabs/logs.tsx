@@ -38,7 +38,7 @@ export default function Logs() {
       if(!account)throw new Error('Your saved sign-in session is unavailable. Sign in again while online.');
       // Restore/refresh the saved server session before attempting queued writes.
       // Offline-only sign-in has no server session; a previously online session is preserved.
-      if(!await restoreServerSession())throw new Error('No valid server session is available. Sign in online once to enable automatic syncing after offline use.');
+      if(!await restoreServerSession(account.id))throw new Error('No valid server session is available. Sign in online once to enable automatic syncing after offline use.');
 
       const operations=await getPendingOperations(account.id);
       const startingUnsynced=await getUnsyncedLogs(account.id);
