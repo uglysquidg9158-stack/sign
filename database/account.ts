@@ -197,10 +197,14 @@ export async function restoreServerSession(expectedUserId?:string):Promise<boole
 
      const{data:stored,error:storedError}=await supabase.auth.getSession();
      if(storedError){
+      console.warn('[auth-recovery] Could not read the stored session:',storedError.message);
       if(attempt===0&&isNetworkFailure(storedError))continue;
       return null;
      }
-     if(!stored.session?.refresh_token||!stored.session.user?.id)return null;
+     if(!stored.session?.refresh_token||!stored.session.user?.id){
+      console.info('[auth-recovery] No persisted Supabase refresh session is available.');
+      return null;
+     }
 
      // First verify the current access token. Avoid rotating a perfectly valid
      // refresh token just because the app has resumed from the background.
@@ -208,6 +212,7 @@ export async function restoreServerSession(expectedUserId?:string):Promise<boole
      if(!userError&&current.user?.id)return current.user.id;
 
      if(userError&&isNetworkFailure(userError)){
+      console.warn('[auth-recovery] User verification is waiting for a working network:',userError.message);
       if(attempt===0)continue;
       return null;
      }
@@ -217,11 +222,15 @@ export async function restoreServerSession(expectedUserId?:string):Promise<boole
      // object came directly from Auth, so another getUser() request is redundant.
      const{data:refreshed,error:refreshError}=await supabase.auth.refreshSession();
      if(!refreshError&&refreshed.session?.user?.id)return refreshed.session.user.id;
+     if(refreshError)console.warn('[auth-recovery] Refresh token was rejected or could not be refreshed:',refreshError.message);
      if(attempt===0&&refreshError&&isNetworkFailure(refreshError))continue;
      return null;
     }
     return null;
-   }catch{return null;}
+   }catch(error){
+    console.warn('[auth-recovery] Unexpected recovery failure:',error);
+    return null;
+   }
   })();
  }
  const pending=reconnectCheck;
