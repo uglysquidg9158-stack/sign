@@ -14,15 +14,13 @@ export default function RootLayout() {
             try {
                 const state = await Network.getNetworkStateAsync();
                 const online = state.isConnected === true && state.isInternetReachable !== false;
-                if (!disposed && online && wasOnline === false) {
-                    // Connectivity has returned: refresh the saved Supabase session.
+                const isInitialCheck = wasOnline === null;
+                const connectionRestored = wasOnline === false && online;
+                if (!disposed && online && (isInitialCheck || connectionRestored)) {
+                    // On startup or when connectivity returns, refresh the saved server session.
                     void restoreServerSession();
                 }
                 if (!disposed) wasOnline = online;
-                if (!disposed && online && wasOnline === null) {
-                    void restoreServerSession();
-                    wasOnline = online;
-                }
             } catch {
                 // Leave the last known state unchanged if Android cannot report it.
             }
