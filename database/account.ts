@@ -157,6 +157,13 @@ export async function deleteAdminAccount(id:string):Promise<void>{
  if(error)throw await getFunctionError(error);if(data?.error)throw new Error(data.error);
 }
 
+export async function hasServerSession():Promise<boolean>{
+ try{
+  const{data,error}=await supabase.auth.getSession();
+  return !error&&Boolean(data.session?.access_token&&data.session.user?.id);
+ }catch{return false;}
+}
+
 export async function isServerReachable():Promise<boolean>{
  const url=process.env.EXPO_PUBLIC_SUPABASE_URL;
  const key=process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
