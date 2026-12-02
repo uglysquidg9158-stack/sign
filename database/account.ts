@@ -45,6 +45,10 @@ export async function getLoggedInAccount():Promise<Account|null>{
   const account=map(data as Row);await cacheCurrentAccount(toLocal(account));return account;
  }catch{return null;}
 }
+export async function hasActiveSession():Promise<boolean>{
+ const{data,error}=await supabase.auth.getSession();
+ return !error&&!!data.session;
+}
 export async function clearUserSession():Promise<void>{
  const{error}=await supabase.auth.signOut({scope:'local'});
  if(error)throw error;
