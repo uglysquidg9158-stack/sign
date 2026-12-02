@@ -175,11 +175,37 @@ export async function hasServerSession(expectedUserId?:string):Promise<boolean>{
 // The operation returns the authenticated user ID; each caller independently
 // checks that ID against the local account it intends to sync.
 let reconnectCheck:Promise<string|null>|null=null;
+
+// Supabase JS 2.119.2 caches transient refresh failures for 60 seconds.
+// Issue supabase/supabase-js#2767 documents that even getSession(),
+// getUser(), refreshSession(), and stop/startAutoRefresh cannot retry during
+// that window. The upstream reconnect() fix is still an unmerged PR, so
+// this narrowly clears only the SDK's cached *retryable transport* failure
+// after our own health probe confirms the server is reachable.
+let lastRefreshRecoveryResetAt=0;
+function clearCachedRetryableRefreshFailure():void{
+ const authInternals=supabase.auth as unknown as {
+  lastRefreshFailure?:{result?:{error?:{name?:string;status?:number;message?:string}}}|null;
+ };
+ const error=authInternals.lastRefreshFailure?.result?.error;
+ if(!error)return;
+ const retryable=error.name==='AuthRetryableFetchError'||error.status===0||
+  /network request failed|failed to fetch|network error|connection (?:refused|lost)|timed out|aborted/i.test(error.message??'');
+ if(!retryable)return;
+ const now=Date.now();
+ // Bound manual retries if Android emits repeated/early connectivity events.
+ if(now-lastRefreshRecoveryResetAt<15_000)return;
+ lastRefreshRecoveryResetAt=now;
+ authInternals.lastRefreshFailure=null;
+}
 export async function restoreServerSession(expectedUserId?:string):Promise<boolean>{
  if(!reconnectCheck){
   reconnectCheck=(async():Promise<string|null>=>{
    try{
     if(!await isServerReachable())return null;
+    // A confirmed online connection is the safe point to bypass Supabase's
+    // cached transient-offline refresh failure (not an invalid/revoked token).
+    clearCachedRetryableRefreshFailure();
     const{data:stored,error:storedError}=await supabase.auth.getSession();
     if(storedError||!stored.session?.refresh_token||!stored.session.user?.id)return null;
 
