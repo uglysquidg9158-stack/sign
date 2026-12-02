@@ -1,30 +1,64 @@
 import { Stack } from 'expo-router';
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
+import * as Network from 'expo-network';
 import { supabase } from '../lib/supabase';
+import { restoreServerSession } from '../database/account';
 
 export default function RootLayout() {
     useEffect(() => {
         if (Platform.OS === 'web') return;
 
-        // Supabase's auto-refresh lifecycle should follow the app lifecycle,
-        // not network reachability. When offline, Auth can retry refreshes;
-        // stopping and restarting it on every network transition can race
-        // with manual session recovery and refresh-token rotation.
+        let disposed = false;
+        let recovery: Promise<void> | null = null;
+
+        // Recover once connectivity is genuinely back. This is deliberately
+        // separate from the offline login: local verification must never
+        // erase the persisted Supabase refresh token.
+        const recoverSession = () => {
+            if (recovery) return;
+            recovery = (async () => {
+                try {
+                    const state = await Network.getNetworkStateAsync();
+                    if (
+                        !disposed &&
+                        state.isConnected === true &&
+                        state.isInternetReachable !== false
+                    ) {
+                        await restoreServerSession();
+                    }
+                } catch (error) {
+                    console.warn('Could not restore the Supabase session after reconnect:', error);
+                } finally {
+                    recovery = null;
+                }
+            })();
+        };
+
         if (AppState.currentState === 'active') {
             void supabase.auth.startAutoRefresh();
+            recoverSession();
         }
 
-        const subscription = AppState.addEventListener('change', (state) => {
+        const appSubscription = AppState.addEventListener('change', (state) => {
             if (state === 'active') {
                 void supabase.auth.startAutoRefresh();
+                recoverSession();
             } else {
                 void supabase.auth.stopAutoRefresh();
             }
         });
 
+        const networkSubscription = Network.addNetworkStateListener((state) => {
+            if (state.isConnected === true && state.isInternetReachable !== false) {
+                recoverSession();
+            }
+        });
+
         return () => {
-            subscription.remove();
+            disposed = true;
+            appSubscription.remove();
+            networkSubscription.remove();
             void supabase.auth.stopAutoRefresh();
         };
     }, []);
