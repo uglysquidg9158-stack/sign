@@ -1,7 +1,7 @@
 import React,{useCallback,useState}from'react';
 import{View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions,KeyboardAvoidingView,Platform}from'react-native';
 import{router,useFocusEffect}from'expo-router';
-import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable,hasServerSession,validateUsername}from'../../database/account';
+import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable,hasServerSession,restoreServerSession,validateUsername}from'../../database/account';
 import{addLog,getLocalAccounts,queueCreate,queueUpdate,queueDelete,localId}from'../../database/offline';
 
 export default function List(){
@@ -68,7 +68,12 @@ export default function List(){
    setLoading(false);
   }
  },[]);
- const checkConnection=useCallback(async()=>{const [reachable,session]=await Promise.all([isServerReachable(),hasServerSession()]);setConnectionStatus(reachable&&session?'online':'offline');},[]);
+ const checkConnection=useCallback(async()=>{
+  const reachable=await isServerReachable();
+  let session=await hasServerSession();
+  if(reachable&&!session)session=await restoreServerSession();
+  setConnectionStatus(reachable&&session?'online':'offline');
+ },[]);
  useFocusEffect(useCallback(()=>{
   loadAccounts();
   checkConnection();
@@ -91,7 +96,9 @@ export default function List(){
   if(!editingId&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())){setSaveMessage('Enter a valid email address.');setSaveMessageType('error');return;}
   try{
    setSaving(true);
-   const [reachable,session]=await Promise.all([isServerReachable(),hasServerSession()]);
+   const reachable=await isServerReachable();
+   let session=await hasServerSession();
+   if(reachable&&!session)session=await restoreServerSession();
    const online=reachable&&session;
    if(editingId){
     let synced=online;
@@ -140,7 +147,9 @@ export default function List(){
    {text:'Cancel',style:'cancel'},
    {text:'Delete',style:'destructive',onPress:async()=>{
     try{
-     const [reachable,session]=await Promise.all([isServerReachable(),hasServerSession()]);
+     const reachable=await isServerReachable();
+     let session=await hasServerSession();
+     if(reachable&&!session)session=await restoreServerSession();
      const online=reachable&&session;
      let synced=online;
      if(online){
