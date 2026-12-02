@@ -25,8 +25,8 @@ async function offlineLogin(email:string,password:string):Promise<LoginResult>{
  try{
   const account=await verifyOfflineLogin(email,password);
   if(!account)return{success:false,message:'No offline sign-in is saved for this account on this device yet. After installing this version, connect to the internet and sign in successfully once. Offline sign-in expires after 30 days.'};
-  const{error:signOutError}=await supabase.auth.signOut({scope:'local'});
-  if(signOutError)throw signOutError;
+  // Keep any previously persisted Supabase session. Offline verification is
+  // local-only; clearing the server refresh token here prevents reconnection.
   lastAuthenticatedAccount=account;
   void cacheCurrentAccount(toLocal(account)).catch(error=>console.warn('Could not cache offline account:',error));
   return{success:true,account,offline:true};
@@ -162,6 +162,25 @@ export async function hasServerSession():Promise<boolean>{
   const{data,error}=await supabase.auth.getSession();
   return !error&&Boolean(data.session?.access_token&&data.session.user?.id);
  }catch{return false;}
+}
+
+// Revalidate the persisted server session after connectivity returns. This uses
+// the saved refresh token; it never asks the user to log out or re-enter a password.
+let reconnectCheck:Promise<boolean>|null=null;
+export async function restoreServerSession():Promise<boolean>{
+ if(reconnectCheck)return reconnectCheck;
+ reconnectCheck=(async()=>{
+  try{
+   if(!await isServerReachable())return false;
+   const{data:stored,error:storedError}=await supabase.auth.getSession();
+   if(storedError||!stored.session?.refresh_token)return false;
+   const{data:refreshed,error:refreshError}=await supabase.auth.refreshSession();
+   if(refreshError||!refreshed.session)return false;
+   const{error:userError}=await supabase.auth.getUser();
+   return !userError;
+  }catch{return false;}
+ })();
+ try{return await reconnectCheck;}finally{reconnectCheck=null;}
 }
 
 export async function isServerReachable():Promise<boolean>{
