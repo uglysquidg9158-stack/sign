@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as Network from 'expo-network';
 import { supabase } from '../lib/supabase';
-import { restoreServerSession } from '../database/account';
+import { isServerReachable, restoreServerSession } from '../database/account';
 
 export default function RootLayout() {
     useEffect(() => {
@@ -13,9 +13,12 @@ export default function RootLayout() {
 
         const applyConnectivity = async (connected: boolean, internetReachable?: boolean | null) => {
             if (disposed) return;
-            // A Wi-Fi/mobile connection without confirmed internet is still offline
-            // for Supabase. Do not let auto-refresh consume retries while disconnected.
-            const nextOnline = connected && internetReachable === true;
+            // Android can report isInternetReachable=null while its reachability
+            // check is still running. Confirm Supabase itself instead of treating
+            // that temporary unknown state as permanently offline.
+            const nextOnline = connected && internetReachable !== false
+                ? await isServerReachable()
+                : false;
             const wasOnline = online;
             online = nextOnline;
 
