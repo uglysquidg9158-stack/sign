@@ -83,11 +83,9 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
  // the user, so password derivation must not delay navigation into the app.
  // PBKDF2 is intentionally deferred until after the screen transition so its
  // CPU work does not compete with the user's first interaction in the app.
- setTimeout(()=>{
-  void saveOfflineLogin(normalizedEmail,password,account).catch(error=>{
-   console.warn('Could not save offline sign-in credentials:',error);
-  });
- },1500);
+ void saveOfflineLogin(normalizedEmail,password,account).catch(error=>{
+  console.warn('Could not save offline sign-in credentials:',error);
+ });
  return{success:true,account,offline:false};
 }
 export async function getLoggedInAccount():Promise<Account|null>{
