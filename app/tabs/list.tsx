@@ -115,10 +115,11 @@ export default function List(){
       await createAdminAccount(name.trim(),email.trim(),username.trim(),password,createOperationId);
       await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created.`);
      }catch(error){
-      if(await isServerReachable())throw error;
+      const message=error instanceof Error?error.message:String(error);
+      if(await isServerReachable()&&!/not authenticated|invalid session|401/i.test(message))throw error;
       const local={id:localId(),name:name.trim(),email:email.trim(),username:username.trim(),accountType:'user' as const};
       await queueCreate(local,currentAccountId||'',createOperationId);
-      await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created offline; awaiting sync.`);
+      await addLog(currentAccountId||'', 'Account created', `${name.trim()} (${email.trim()}) created locally; sign in online to sync.`);
      }
     }else{
      const local={id:localId(),name:name.trim(),email:email.trim(),username:username.trim(),accountType:'user' as const};
