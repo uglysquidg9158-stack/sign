@@ -1,7 +1,7 @@
 import React,{useCallback,useState}from'react';
 import{View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions,KeyboardAvoidingView,Platform}from'react-native';
 import{router,useFocusEffect}from'expo-router';
-import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable,hasServerSession,restoreServerSession,validateUsername}from'../../database/account';
+import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,restoreServerSession,validateUsername}from'../../database/account';
 import{addLog,getLocalAccounts,queueCreate,queueUpdate,queueDelete,localId}from'../../database/offline';
 
 export default function List(){
@@ -69,15 +69,14 @@ export default function List(){
   }
  },[]);
  const checkConnection=useCallback(async()=>{
-  const reachable=await isServerReachable();
-  let session=await hasServerSession();
-  if(reachable&&!session)session=await restoreServerSession();
-  setConnectionStatus(reachable&&session?'online':'offline');
+  const account=await getLoggedInAccount();
+  const session=await restoreServerSession(account?.id);
+  setConnectionStatus(session?'online':'offline');
  },[]);
  useFocusEffect(useCallback(()=>{
   loadAccounts();
   checkConnection();
-  const interval=setInterval(checkConnection,15000);
+  const interval=setInterval(checkConnection,30000);
   return()=>clearInterval(interval);
  },[loadAccounts,checkConnection]));
 
@@ -96,10 +95,7 @@ export default function List(){
   if(!editingId&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())){setSaveMessage('Enter a valid email address.');setSaveMessageType('error');return;}
   try{
    setSaving(true);
-   const reachable=await isServerReachable();
-   let session=await hasServerSession();
-   if(reachable&&!session)session=await restoreServerSession();
-   const online=reachable&&session;
+   const online=await restoreServerSession(currentAccountId||undefined);
    if(editingId){
     let synced=online;
     if(online){
@@ -147,10 +143,7 @@ export default function List(){
    {text:'Cancel',style:'cancel'},
    {text:'Delete',style:'destructive',onPress:async()=>{
     try{
-     const reachable=await isServerReachable();
-     let session=await hasServerSession();
-     if(reachable&&!session)session=await restoreServerSession();
-     const online=reachable&&session;
+     const online=await restoreServerSession(currentAccountId||undefined);
      let synced=online;
      if(online){
       try{await deleteAdminAccount(a.id);}
