@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import { useFocusEffect } from 'expo-router';
-import { getLoggedInAccount, createAdminAccount, updateAdminAccount, deleteAdminAccount, isServerReachable } from '../../database/account';
+import { getLoggedInAccount, hasActiveSession, createAdminAccount, updateAdminAccount, deleteAdminAccount, isServerReachable } from '../../database/account';
 import { addLog, finishCreate, finishDelete, finishOperation, getPendingOperations, getUnsyncedLogs, markAccountSynced, markLogsSynced, readLogs, saveRemoteLogs, setOperationError, type ActivityLog, type PendingOperation } from '../../database/offline';
 
 export default function Logs() {
@@ -26,6 +26,10 @@ export default function Logs() {
       ]);
       setLogs(localItems);setPending(operations);setLoading(false);
 
+      if(!await hasActiveSession()){
+        setStatus('Local records are available. Sign in while online to synchronize them.');
+        return;
+      }
       if(!await isServerReachable())return;
       let query=supabase.from('activity_logs')
         .select('client_id,user_id,action,details,created_at')
