@@ -239,7 +239,7 @@ export default function SignIn() {
                 result.account.id,
                 result.offline ? 'Signed in offline' : 'Signed in',
                 result.offline
-                    ? 'Signed in using this device’s saved credential. Changes requiring the server will remain local until an online sign-in is available.'
+                    ? 'Signed in using this device’s saved credential. Server changes will stay on this device until the connection returns. The app will try to restore your existing server session and sync automatically; if that session has expired or been revoked, you will need to sign in online again.'
                     : 'Signed in successfully.'
             ).catch(error => console.warn('Could not save sign-in activity log:', error));
 
@@ -247,7 +247,7 @@ export default function SignIn() {
             if (result.offline) {
                 Alert.alert(
                     'Offline Sign In',
-                    'You are signed in on this device. Server actions and syncing will need an internet connection and a fresh online sign-in.',
+                    'You are signed in on this device. Your offline changes are saved on this device. When internet returns, the app will try to restore your existing server session and sync automatically. You only need to sign in online again if that session has expired or been revoked.',
                     [{ text: 'Continue', onPress: () => router.replace('/tabs/list') }]
                 );
                 return;
