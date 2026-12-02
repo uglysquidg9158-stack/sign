@@ -13,6 +13,7 @@ export default function Logs() {
   const [loading,setLoading]=useState(true);
   const [syncing,setSyncing]=useState(false);
   const [status,setStatus]=useState('Changes are saved on this device first.');
+  const syncLockRef=useRef(false);
 
   const refresh=useCallback(async()=>{
     const account=await getLoggedInAccount();
@@ -29,7 +30,8 @@ export default function Logs() {
   },[]);
 
   const sync=useCallback(async()=>{
-    if(syncing)return;
+    if(syncLockRef.current)return;
+    syncLockRef.current=true;
     setSyncing(true);setStatus('Checking connection…');
     try {
       const account=await getLoggedInAccount();
@@ -94,10 +96,11 @@ export default function Logs() {
     }catch(error:any){
       setStatus(error?.message||'Could not synchronize. Your local changes are still saved.');
     }finally{
+      syncLockRef.current=false;
       setSyncing(false);
       await refresh();
     }
-  },[syncing,passwords,refresh]);
+  },[passwords,refresh]);
 
   const syncRef=useRef(sync);
   useEffect(()=>{syncRef.current=sync;},[sync]);
@@ -108,7 +111,15 @@ export default function Logs() {
     const interval=setInterval(()=>syncRef.current(),30000);
     const subscription=AppState.addEventListener('change',state=>{if(state==='active')syncRef.current();});
     const networkSubscription=Network.addNetworkStateListener(state=>{
-      if(state.isConnected===true&&state.isInternetReachable!==false)syncRef.current();
+      // Only wake sync after Android confirms internet access. The callback can
+      // fire first for Wi-Fi association, before DNS/internet is actually ready.
+      if(state.isConnected===true&&state.isInternetReachable===true){
+        void Network.getNetworkStateAsync().then(latest=>{
+          if(latest.isConnected===true&&latest.isInternetReachable===true){
+            void syncRef.current();
+          }
+        }).catch(()=>{});
+      }
     });
     return()=>{clearInterval(interval);subscription.remove();networkSubscription.remove();};
   },[refresh]);
