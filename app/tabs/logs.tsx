@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import * as Network from 'expo-network';
 import { useFocusEffect } from 'expo-router';
-import { getLoggedInAccount, createAdminAccount, updateAdminAccount, deleteAdminAccount } from '../../database/account';
+import { getLoggedInAccount, createAdminAccount, updateAdminAccount, deleteAdminAccount, restoreServerSession } from '../../database/account';
 import { addLog, finishCreate, finishDelete, finishOperation, getPendingOperations, getUnsyncedLogs, markAccountSynced, markLogsSynced, readLogs, saveRemoteLogs, setOperationError, type ActivityLog, type PendingOperation } from '../../database/offline';
 
 export default function Logs() {
@@ -33,11 +34,9 @@ export default function Logs() {
     try {
       const account=await getLoggedInAccount();
       if(!account)throw new Error('Your saved sign-in session is unavailable. Sign in again while online.');
-      const {data:sessionData}=await supabase.auth.getSession();
-      if(!sessionData.session)throw new Error('Reconnect and sign in before synchronizing.');
-      // A verified request confirms both connectivity and a valid server session.
-      const {error:authError}=await supabase.auth.getUser();
-      if(authError)throw authError;
+      // Restore/refresh the saved server session before attempting queued writes.
+      // Offline-only sign-in has no server session; a previously online session is preserved.
+      if(!await restoreServerSession())throw new Error('No valid server session is available. Sign in online once to enable automatic syncing after offline use.');
 
       const operations=await getPendingOperations(account.id);
       const startingUnsynced=await getUnsyncedLogs(account.id);
@@ -108,7 +107,10 @@ export default function Logs() {
   useEffect(()=>{
     const interval=setInterval(()=>syncRef.current(),30000);
     const subscription=AppState.addEventListener('change',state=>{if(state==='active')syncRef.current();});
-    return()=>{clearInterval(interval);subscription.remove();};
+    const networkSubscription=Network.addNetworkStateListener(state=>{
+      if(state.isConnected===true&&state.isInternetReachable!==false)syncRef.current();
+    });
+    return()=>{clearInterval(interval);subscription.remove();networkSubscription.remove();};
   },[refresh]);
 
   return <View style={styles.container}>
