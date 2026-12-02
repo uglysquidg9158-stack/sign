@@ -18,9 +18,14 @@ const fetchWithTimeout: typeof fetch = async (input, init) => {
   // publishable/anon key when its persisted user session is missing. Block
   // that fallback here instead of sending an anonymous query that Postgres
   // correctly rejects with 42501 (permission denied).
-  const requestUrl = typeof input === 'string' ? input : input.url;
+  const requestUrl = typeof input === 'string'
+    ? input
+    : input instanceof URL
+      ? input.toString()
+      : input.url;
+  const inputHeaders = typeof input === 'string' || input instanceof URL ? undefined : input.headers;
   if (requestUrl.includes('/rest/v1/')) {
-    const requestHeaders = new Headers(init?.headers ?? (typeof input === 'string' ? undefined : input.headers));
+    const requestHeaders = new Headers(init?.headers ?? inputHeaders);
     const authorization = requestHeaders.get('Authorization');
     if (!authorization || authorization === `Bearer ${key}`) {
       throw new Error('A valid signed-in session is required to access account and activity data.');
