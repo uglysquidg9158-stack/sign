@@ -95,20 +95,30 @@ export async function getLoggedInAccount():Promise<Account|null>{
  if(lastAuthenticatedAccount)return{...lastAuthenticatedAccount};
  try {
   const{data,error}=await supabase.auth.getSession();
-  if(!error&&data.session?.user){
+  if(!error&&data.session?.user?.id){
+   const sessionUserId=data.session.user.id;
    const cached=await getCachedCurrentAccount();
-   if(cached?.id===data.session.user.id){
+   if(cached?.id===sessionUserId){
     const account:Account={id:cached.id,name:cached.name,email:cached.email,username:cached.username,accountType:cached.accountType};
     lastAuthenticatedAccount=account;
     return account;
    }
-   const{data:profile,error:profileError}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',data.session.user.id).single();
-   if(!profileError&&profile){
-    const account=map(profile as Row);
-    lastAuthenticatedAccount=account;
-    void cacheCurrentAccount(toLocal(account)).catch(cacheError=>console.warn('Could not cache current account:',cacheError));
-    return account;
+
+   // Never query a protected table with a merely cached/expired access token.
+   // Restore and verify this exact user's server session before loading profile.
+   if(await restoreServerSession(sessionUserId)){
+    const{data:profile,error:profileError}=await supabase.from('profiles').select('id,name,email,username,role').eq('id',sessionUserId).single();
+    if(!profileError&&profile){
+     const account=map(profile as Row);
+     lastAuthenticatedAccount=account;
+     void cacheCurrentAccount(toLocal(account)).catch(cacheError=>console.warn('Could not cache current account:',cacheError));
+     return account;
+    }
    }
+
+   // Do not fall back to another cached user's account when a different
+   // Supabase session is present; that can attach offline work to the wrong user.
+   return null;
   }
  } catch { /* Offline: use the last profile saved after a successful login. */ }
  const cached=await getCachedCurrentAccount();
@@ -159,70 +169,68 @@ export async function deleteAdminAccount(id:string):Promise<void>{
 }
 
 export async function hasServerSession(expectedUserId?:string):Promise<boolean>{
- try{
-  const{data:stored,error:storedError}=await supabase.auth.getSession();
-  if(storedError||!stored.session?.access_token||!stored.session.user?.id)return false;
-  if(expectedUserId&&stored.session.user.id!==expectedUserId)return false;
-  // getSession() only reads local storage. getUser() verifies the token with
-  // Supabase, so a stale access token is not mistaken for an online session.
-  const{data,error}=await supabase.auth.getUser();
-  return !error&&Boolean(data.user?.id)&&(!expectedUserId||data.user?.id===expectedUserId);
- }catch{return false;}
+ return restoreServerSession(expectedUserId);
 }
 
 // Revalidate the persisted server session after connectivity returns. All
-// callers share one recovery operation to avoid racing refresh-token rotation.
-// The operation returns the authenticated user ID; each caller independently
-// checks that ID against the local account it intends to sync.
+// callers share one recovery operation so refresh-token rotation cannot race.
+// The result is the server-verified user ID, not merely the locally cached user.
 let reconnectCheck:Promise<string|null>|null=null;
 
-// Supabase JS 2.119.2 caches transient refresh failures for 60 seconds.
-// Issue supabase/supabase-js#2767 documents that even getSession(),
-// getUser(), refreshSession(), and stop/startAutoRefresh cannot retry during
-// that window. The upstream reconnect() fix is still an unmerged PR, so
-// this narrowly clears only the SDK's cached *retryable transport* failure
-// after our own health probe confirms the server is reachable.
-let lastRefreshRecoveryResetAt=0;
+// Supabase Auth caches retryable refresh failures for a cooldown period.
+// This pinned SDK version has no public reconnect() API, so clear only its
+// cached transport failure after the health probe confirms connectivity.
+// Invalid credentials and revoked refresh tokens are never cleared.
 function clearCachedRetryableRefreshFailure():void{
  const authInternals=supabase.auth as unknown as {
-  lastRefreshFailure?:{result?:{error?:{name?:string;status?:number;message?:string}}}|null;
+  lastRefreshFailure?:{result?:{error?:unknown}}|null;
  };
  const error=authInternals.lastRefreshFailure?.result?.error;
- if(!error)return;
- const retryable=error.name==='AuthRetryableFetchError'||error.status===0||
-  /network request failed|failed to fetch|network error|connection (?:refused|lost)|timed out|aborted/i.test(error.message??'');
- if(!retryable)return;
- const now=Date.now();
- // Bound manual retries if Android emits repeated/early connectivity events.
- if(now-lastRefreshRecoveryResetAt<15_000)return;
- lastRefreshRecoveryResetAt=now;
- authInternals.lastRefreshFailure=null;
+ if(error&&isNetworkFailure(error))authInternals.lastRefreshFailure=null;
 }
+
 export async function restoreServerSession(expectedUserId?:string):Promise<boolean>{
  if(!reconnectCheck){
   reconnectCheck=(async():Promise<string|null>=>{
    try{
-    if(!await isServerReachable())return null;
-    // A confirmed online connection is the safe point to bypass Supabase's
-    // cached transient-offline refresh failure (not an invalid/revoked token).
-    clearCachedRetryableRefreshFailure();
-    const{data:stored,error:storedError}=await supabase.auth.getSession();
-    if(storedError||!stored.session?.refresh_token||!stored.session.user?.id)return null;
+    // A single bounded retry covers Android's early "network restored" event,
+    // when the OS reports connectivity before Auth is ready to answer.
+    for(let attempt=0;attempt<2;attempt++){
+     if(attempt>0){
+      await new Promise(resolve=>setTimeout(resolve,350));
+      if(!await isServerReachable())return null;
+     }else if(!await isServerReachable()){
+      return null;
+     }
 
-    // Do not rotate a refresh token unnecessarily. Verify the current token
-    // first, and only refresh it if Supabase rejects it.
-    const{data:current,error:userError}=await supabase.auth.getUser();
-    if(!userError&&current.user?.id)return current.user.id;
-    // A transient network failure is not evidence that the refresh token is
-    // invalid. Do not rotate a refresh token when the verification request
-    // merely failed to reach Auth.
-    if(userError&&isNetworkFailure(userError))return null;
+     clearCachedRetryableRefreshFailure();
 
-    const{data:refreshed,error:refreshError}=await supabase.auth.refreshSession();
-    if(refreshError||!refreshed.session?.user?.id)return null;
-    const{data:verified,error:verifiedError}=await supabase.auth.getUser();
-    if(verifiedError||!verified.user?.id)return null;
-    return verified.user.id;
+     const{data:stored,error:storedError}=await supabase.auth.getSession();
+     if(storedError){
+      if(attempt===0&&isNetworkFailure(storedError))continue;
+      return null;
+     }
+     if(!stored.session?.refresh_token||!stored.session.user?.id)return null;
+
+     // First verify the current access token. Avoid rotating a perfectly valid
+     // refresh token just because the app has resumed from the background.
+     const{data:current,error:userError}=await supabase.auth.getUser();
+     if(!userError&&current.user?.id)return current.user.id;
+
+     if(userError&&isNetworkFailure(userError)){
+      if(attempt===0)continue;
+      return null;
+     }
+
+     // A non-network Auth rejection means the access token is no longer valid.
+     // refreshSession() validates and persists the replacement token; its user
+     // object came directly from Auth, so another getUser() request is redundant.
+     const{data:refreshed,error:refreshError}=await supabase.auth.refreshSession();
+     if(!refreshError&&refreshed.session?.user?.id)return refreshed.session.user.id;
+     if(attempt===0&&refreshError&&isNetworkFailure(refreshError))continue;
+     return null;
+    }
+    return null;
    }catch{return null;}
   })();
  }
@@ -240,7 +248,7 @@ export async function isServerReachable():Promise<boolean>{
  const key=process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
  if(!url||!key)return false;
  const controller=new AbortController();
- const timeout=setTimeout(()=>controller.abort(),5000);
+ const timeout=setTimeout(()=>controller.abort(),3500);
  try{
   const response=await fetch(`${url}/auth/v1/health`,{headers:{apikey:key},signal:controller.signal});
   return response.ok;
