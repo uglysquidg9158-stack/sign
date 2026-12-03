@@ -185,13 +185,13 @@ export async function hasServerSession(expectedUserId?:string):Promise<boolean>{
 // callers share one recovery operation so refresh-token rotation cannot race.
 // The result is the server-verified user ID, not merely the locally cached user.
 let reconnectCheck:Promise<string|null>|null=null;
-export async function restoreServerSession(expectedUserId?:string):Promise<boolean>{
+export async function restoreServerSession(expectedUserId?:string,serverAlreadyReachable=false):Promise<boolean>{
  if(!reconnectCheck){
   reconnectCheck=(async():Promise<string|null>=>{
    try{
     // Never initialize Auth or ask it to refresh a token until the real
     // Supabase endpoint has been reached.
-    if(!await isServerReachable(1800))return null;
+    if(!serverAlreadyReachable&&!await isServerReachable(1800))return null;
 
     // getSession() refreshes an expired session itself. Avoid a second,
     // unconditional refresh call that could compete with the SDK's ticker.
