@@ -9,6 +9,10 @@ export type LoginResult={success:boolean;account?:Account;message?:string;offlin
 type Row={id:string;name:string;email:string;username:string;role:AccountType};
 // Keeps the just-authenticated account available during navigation, without waiting for SQLite.
 let lastAuthenticatedAccount: Account | null = null;
+// Passwords entered for offline sign-in are retained only in memory. They let the
+// app establish a real Supabase session when connectivity returns, without
+// persisting a reusable plaintext password on the device.
+let pendingOnlineCredentials: { email: string; password: string } | null = null;
 const map=(r:Row):Account=>({id:r.id,name:r.name,email:r.email,username:r.username,accountType:r.role});
 const toLocal=(a:Account):LocalAccount=>({...a});
 export function validateUsername(v:string):string|null{if(!v.trim())return'Username is required.';if(v.length<4)return'Username must contain at least 4 characters.';if(!/^[a-zA-Z0-9_]+$/.test(v))return'Username can only contain letters, numbers and underscores.';return null;}
@@ -25,8 +29,10 @@ async function offlineLogin(email:string,password:string):Promise<LoginResult>{
  try{
   const account=await verifyOfflineLogin(email,password);
   if(!account)return{success:false,message:'No offline sign-in is saved for this account on this device yet. After installing this version, connect to the internet and sign in successfully once. Offline sign-in expires after 30 days.'};
-  // Keep any previously persisted Supabase session. Offline verification is
-  // local-only; clearing the server refresh token here prevents reconnection.
+  // Keep any previously persisted Supabase session. Also retain this password
+  // in memory only, so reconnect can create a server session if no refresh token
+  // exists. It is never written to AsyncStorage or SecureStore.
+  pendingOnlineCredentials={email:email.trim().toLowerCase(),password};
   lastAuthenticatedAccount=account;
   void cacheCurrentAccount(toLocal(account)).catch(error=>console.warn('Could not cache offline account:',error));
   return{success:true,account,offline:true};
@@ -64,6 +70,7 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
    return{success:false,message:response.error.message};
   }
   authUserId=response.data.user.id;
+  pendingOnlineCredentials=null;
  }catch(error){
   if(isNetworkFailure(error))return offlineLogin(normalizedEmail,password);
   return{success:false,message:error instanceof Error?error.message:'Login could not be completed.'};
@@ -183,45 +190,94 @@ export async function hasServerSession(expectedUserId?:string):Promise<boolean>{
 
 // Revalidate the persisted server session after connectivity returns. All
 // callers share one recovery operation so refresh-token rotation cannot race.
-// The result is the server-verified user ID, not merely the locally cached user.
+// If the user signed in offline and no usable refresh token exists, use the
+// password they entered for that offline sign-in to establish a real session.
+// This credential is memory-only and is discarded after successful auth.
 let reconnectCheck:Promise<string|null>|null=null;
+
+async function authenticatePendingOnlineCredentials(expectedUserId?:string):Promise<string|null>{
+ const credentials=pendingOnlineCredentials;
+ if(!credentials)return null;
+ try{
+  const{data,error}=await supabase.auth.signInWithPassword({
+   email:credentials.email,
+   password:credentials.password,
+  });
+  if(error){
+   // Keep credentials only for transient connectivity failures. Invalid or
+   // revoked credentials should not be retried forever in the background.
+   if(!isNetworkFailure(error))pendingOnlineCredentials=null;
+   console.warn('[auth-recovery] Could not establish a session from the offline sign-in:',error.message);
+   return null;
+  }
+  const userId=data.user?.id??data.session?.user?.id??null;
+  pendingOnlineCredentials=null;
+  if(!userId)return null;
+  if(expectedUserId&&userId!==expectedUserId){
+   console.warn('[auth-recovery] The recovered server account does not match the locally signed-in account.');
+   return null;
+  }
+  console.info('[auth-recovery] Established a Supabase session using the credentials from offline sign-in.');
+  return userId;
+ }catch(error){
+  if(!isNetworkFailure(error))pendingOnlineCredentials=null;
+  console.warn('[auth-recovery] Offline sign-in credentials could not be exchanged for a server session:',error);
+  return null;
+ }
+}
+
 export async function restoreServerSession(expectedUserId?:string,serverAlreadyReachable=false):Promise<boolean>{
  if(!reconnectCheck){
   reconnectCheck=(async():Promise<string|null>=>{
    try{
-    // Never initialize Auth or ask it to refresh a token until the real
-    // Supabase endpoint has been reached.
+    // Never initialize Auth or exchange tokens until the actual Supabase
+    // endpoint responds. getSession() then lazily initializes the SDK and
+    // loads the persisted refresh token from AsyncStorage.
     if(!serverAlreadyReachable&&!await isServerReachable(1800))return null;
 
-    // getSession() refreshes an expired session itself. Avoid a second,
-    // unconditional refresh call that could compete with the SDK's ticker.
     const{data:stored,error:storedError}=await supabase.auth.getSession();
     if(storedError){
-     console.warn('[auth-recovery] Could not load/refresh the stored session:',storedError.message);
-     return null;
-    }
-    if(!stored.session?.refresh_token||!stored.session.user?.id){
-     console.info('[auth-recovery] No persisted Supabase refresh session is available.');
-     return null;
+     console.warn('[auth-recovery] Could not load the stored session:',storedError.message);
+     if(isNetworkFailure(storedError))return authenticatePendingOnlineCredentials(expectedUserId);
+     return authenticatePendingOnlineCredentials(expectedUserId);
     }
 
+    if(!stored.session?.refresh_token||!stored.session.user?.id){
+     console.info('[auth-recovery] No persisted Supabase refresh session; attempting online authentication from the current offline sign-in.');
+     return authenticatePendingOnlineCredentials(expectedUserId);
+    }
+
+    const storedUserId=stored.session.user.id;
     const{data:current,error:userError}=await supabase.auth.getUser();
-    if(!userError&&current.user?.id)return current.user.id;
+    if(!userError&&current.user?.id){
+     if(!expectedUserId||current.user.id===expectedUserId)return current.user.id;
+     // The saved session belongs to another account. If this device just
+     // performed offline sign-in, exchange those credentials for the intended
+     // account instead of syncing under the wrong identity.
+     return authenticatePendingOnlineCredentials(expectedUserId);
+    }
 
     if(userError&&isNetworkFailure(userError)){
-     console.warn('[auth-recovery] User verification is waiting for a working network:',userError.message);
-     return null;
+     return authenticatePendingOnlineCredentials(expectedUserId);
     }
 
-    // getSession() already performed the SDK-managed expiry refresh. Only
-    // force one refresh when Auth explicitly rejects the current access token.
+    // getSession() refreshes an expired access token itself. Only make an
+    // explicit refresh attempt after the server rejects the access token.
     const{data:refreshed,error:refreshError}=await supabase.auth.refreshSession();
-    if(!refreshError&&refreshed.session?.user?.id)return refreshed.session.user.id;
-    if(refreshError)console.warn('[auth-recovery] Refresh token was rejected or could not be refreshed:',refreshError.message);
-    return null;
+    if(!refreshError&&refreshed.session?.user?.id){
+     const refreshedUserId=refreshed.session.user.id;
+     if(!expectedUserId||refreshedUserId===expectedUserId)return refreshedUserId;
+     return authenticatePendingOnlineCredentials(expectedUserId);
+    }
+    if(refreshError)console.warn('[auth-recovery] Persisted refresh session failed:',refreshError.message);
+
+    // A missing, revoked, or unusable refresh token must not strand a user who
+    // just authenticated locally while offline. Re-authenticate once using the
+    // password supplied to that offline login.
+    return authenticatePendingOnlineCredentials(expectedUserId);
    }catch(error){
     console.warn('[auth-recovery] Unexpected recovery failure:',error);
-    return null;
+    return authenticatePendingOnlineCredentials(expectedUserId);
    }
   })();
  }
