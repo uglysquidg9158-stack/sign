@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as Network from 'expo-network';
 import { supabase } from '../lib/supabase';
-import { isServerReachable, restoreServerSession } from '../database/account';
+import { getLoggedInAccount, isServerReachable, restoreServerSession } from '../database/account';
 
 export default function RootLayout() {
     useEffect(() => {
@@ -37,7 +37,12 @@ export default function RootLayout() {
                 try {
                     // The connectivity probe immediately before this call already
                     // confirmed the backend, so do not make a duplicate health request.
-                    await restoreServerSession(undefined, true);
+                    // Recover against the locally selected account, not an
+                    // arbitrary previously persisted Supabase session. This matters
+                    // after offline sign-in: a valid token for another account must
+                    // not make the app appear authenticated as the wrong user.
+                    const account = await getLoggedInAccount();
+                    await restoreServerSession(account?.id, true);
                 } catch (error) {
                     console.warn('[connectivity] Session recovery failed:', error);
                 }
