@@ -45,7 +45,7 @@ export async function loginAccount(email:string,password:string):Promise<LoginRe
    Network.getNetworkStateAsync(),
    new Promise<null>(resolve=>setTimeout(()=>resolve(null),250)),
   ]);
-  if(network && (network.isConnected===false||network.isInternetReachable===false)){
+  if(network && network.isConnected===false){
    return offlineLogin(normalizedEmail,password);
   }
   // An undefined reachability value is common during Android network handover.
