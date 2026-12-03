@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useState}from'react';
-import{View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions,KeyboardAvoidingView,Platform}from'react-native';
+import{AppState,View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions,KeyboardAvoidingView,Platform}from'react-native';
 import{router,useFocusEffect}from'expo-router';
 import * as Network from 'expo-network';
 import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable,restoreServerSession,validateUsername}from'../../database/account';
@@ -86,7 +86,7 @@ export default function List(){
  useEffect(()=>{
   let active=true;
   const updateConnection=async(connected:boolean)=>{
-   if(!active)return;
+   if(!active||AppState.currentState!=='active')return;
    if(!connected){setConnectionStatus('offline');return;}
    setConnectionStatus('checking');
    const reachable=await isServerReachable(1500);
@@ -96,12 +96,23 @@ export default function List(){
    const session=await restoreServerSession(account?.id);
    if(active)setConnectionStatus(session?'online':'offline');
   };
+  const readNetworkState=async()=>{
+   try{
+    const state=await Network.getNetworkStateAsync();
+    await updateConnection(state.isConnected===true);
+   }catch{
+    if(AppState.currentState==='active')setConnectionStatus('offline');
+   }
+  };
   const subscription=Network.addNetworkStateListener(state=>{
    // Check the real Supabase endpoint; Android's internetReachable flag may lag.
-   void updateConnection(state.isConnected===true);
+   if(AppState.currentState==='active')void updateConnection(state.isConnected===true);
   });
-  void Network.getNetworkStateAsync().then(state=>updateConnection(state.isConnected===true)).catch(()=>updateConnection(false));
-  return()=>{active=false;subscription.remove();};
+  const appSubscription=AppState.addEventListener('change',state=>{
+   if(state==='active')void readNetworkState();
+  });
+  void readNetworkState();
+  return()=>{active=false;subscription.remove();appSubscription.remove();};
  },[]);
  useFocusEffect(useCallback(()=>{
   loadAccounts();
