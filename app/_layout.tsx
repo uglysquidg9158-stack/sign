@@ -43,7 +43,11 @@ export default function RootLayout() {
                 if (!disposed && online === true && AppState.currentState === 'active') {
                     try {
                         await supabase.auth.startAutoRefresh();
-                        refreshStarted = true;
+                        if (!disposed && online === true && AppState.currentState === 'active') {
+                            refreshStarted = true;
+                        } else {
+                            await supabase.auth.stopAutoRefresh();
+                        }
                     } catch (error) {
                         console.warn('[connectivity] Could not start Supabase auto-refresh:', error);
                     }
