@@ -69,9 +69,9 @@ export default function RootLayout() {
             const sequence = ++connectivitySequence;
             let serverReachable = false;
 
-            if (connected && internetReachable !== false) {
-                // Android can report internetReachable=null during handover.
-                // Probe our actual backend instead of trusting the OS flag alone.
+            if (connected) {
+                // isInternetReachable can be stale or falsely negative on Android.
+                // A successful request to our actual backend is the source of truth.
                 serverReachable = await isServerReachable(1800);
             }
 
@@ -96,7 +96,7 @@ export default function RootLayout() {
         const readConnectivity = async () => {
             try {
                 const state = await Network.getNetworkStateAsync();
-                await applyConnectivity(state.isConnected === true, state.isInternetReachable);
+                await applyConnectivity(state.isConnected === true);
             } catch (error) {
                 console.warn('[connectivity] Could not read network state:', error);
                 await applyConnectivity(false, false);
@@ -106,7 +106,7 @@ export default function RootLayout() {
         void readConnectivity();
 
         const networkSubscription = Network.addNetworkStateListener((state) => {
-            void applyConnectivity(state.isConnected === true, state.isInternetReachable);
+            void applyConnectivity(state.isConnected === true);
         });
 
         const appSubscription = AppState.addEventListener('change', (state) => {
