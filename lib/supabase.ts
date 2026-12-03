@@ -198,6 +198,6 @@ export const supabase = createClient(url, key, {
     detectSessionInUrl: false,
     // Defer Auth initialization until the app confirms backend reachability.
     // This prevents expired-token refresh retries during offline startup.
-    skipAutoInitialize: true,
+    skipAutoInitialize: Platform.OS !== 'web',
   },
 });
