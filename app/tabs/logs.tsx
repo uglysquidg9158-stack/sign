@@ -126,9 +126,11 @@ export default function Logs() {
     const networkSubscription=Network.addNetworkStateListener(state=>{
       // Reachability may temporarily be null on Android after reconnecting.
       // Probe the actual Supabase endpoint before waking the sync queue.
-      if(state.isConnected===true&&state.isInternetReachable!==false){
+      if(state.isConnected===true){
+        // Android can keep isInternetReachable=false after the connection has
+        // already returned. Trust the live backend probe instead of that flag.
         void Network.getNetworkStateAsync().then(async latest=>{
-          if(latest.isConnected===true&&latest.isInternetReachable!==false){
+          if(latest.isConnected===true){
             const reachable=await isServerReachable();
             if(reachable)void syncRef.current();
           }
