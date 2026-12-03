@@ -146,6 +146,8 @@ export async function getLoggedInAccount():Promise<Account|null>{
 export async function clearUserSession():Promise<void>{
  const{error}=await supabase.auth.signOut({scope:'local'});
  if(error)throw error;
+ // Explicit logout must cancel any pending offline-to-online credential recovery.
+ pendingOnlineCredentials=null;
  lastAuthenticatedAccount=null;
  await clearCachedCurrentAccount();
 }
@@ -238,7 +240,6 @@ export async function restoreServerSession(expectedUserId?:string,serverAlreadyR
     const{data:stored,error:storedError}=await supabase.auth.getSession();
     if(storedError){
      console.warn('[auth-recovery] Could not load the stored session:',storedError.message);
-     if(isNetworkFailure(storedError))return authenticatePendingOnlineCredentials(expectedUserId);
      return authenticatePendingOnlineCredentials(expectedUserId);
     }
 
@@ -247,7 +248,6 @@ export async function restoreServerSession(expectedUserId?:string,serverAlreadyR
      return authenticatePendingOnlineCredentials(expectedUserId);
     }
 
-    const storedUserId=stored.session.user.id;
     const{data:current,error:userError}=await supabase.auth.getUser();
     if(!userError&&current.user?.id){
      if(!expectedUserId||current.user.id===expectedUserId)return current.user.id;
