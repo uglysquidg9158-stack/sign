@@ -3,63 +3,124 @@ import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as Network from 'expo-network';
 import { supabase } from '../lib/supabase';
-import { restoreServerSession } from '../database/account';
+import { isServerReachable, restoreServerSession } from '../database/account';
 
 export default function RootLayout() {
     useEffect(() => {
         if (Platform.OS === 'web') return;
 
         let disposed = false;
+        let connectivitySequence = 0;
+        let online: boolean | null = null;
+        let refreshStarted = false;
         let recovery: Promise<void> | null = null;
 
-        // Recover once connectivity is genuinely back. This is deliberately
-        // separate from the offline login: local verification must never
-        // erase the persisted Supabase refresh token.
-        const recoverSession = () => {
-            if (recovery) return;
-            recovery = (async () => {
-                try {
-                    const state = await Network.getNetworkStateAsync();
-                    if (
-                        !disposed &&
-                        state.isConnected === true &&
-                        state.isInternetReachable !== false
-                    ) {
-                        await restoreServerSession();
-                    }
-                } catch (error) {
-                    console.warn('Could not restore the Supabase session after reconnect:', error);
-                } finally {
-                    recovery = null;
-                }
-            })();
+        const stopRefresh = async () => {
+            if (!refreshStarted) return;
+            refreshStarted = false;
+            try {
+                await supabase.auth.stopAutoRefresh();
+            } catch (error) {
+                console.warn('[connectivity] Could not stop Supabase auto-refresh:', error);
+            }
         };
 
-        if (AppState.currentState === 'active') {
-            void supabase.auth.startAutoRefresh();
-            recoverSession();
-        }
+        // Keep Auth asleep while offline. Restore the persisted session only
+        // after the real Supabase endpoint responds, then start auto-refresh.
+        const recoverAndStartRefresh = async () => {
+            if (recovery) {
+                await recovery;
+                return;
+            }
+
+            recovery = (async () => {
+                try {
+                    await restoreServerSession();
+                } catch (error) {
+                    console.warn('[connectivity] Session recovery failed:', error);
+                }
+
+                if (!disposed && online === true && AppState.currentState === 'active') {
+                    try {
+                        await supabase.auth.startAutoRefresh();
+                        refreshStarted = true;
+                    } catch (error) {
+                        console.warn('[connectivity] Could not start Supabase auto-refresh:', error);
+                    }
+                }
+            })();
+
+            const pending = recovery;
+            try {
+                await pending;
+            } finally {
+                if (recovery === pending) recovery = null;
+            }
+        };
+
+        const applyConnectivity = async (
+            connected: boolean,
+            internetReachable?: boolean | null
+        ) => {
+            const sequence = ++connectivitySequence;
+            let serverReachable = false;
+
+            if (connected && internetReachable !== false) {
+                // Android can report internetReachable=null during handover.
+                // Probe our actual backend instead of trusting the OS flag alone.
+                serverReachable = await isServerReachable(1800);
+            }
+
+            if (disposed || sequence !== connectivitySequence) return;
+
+            const wasOnline = online;
+            online = serverReachable;
+
+            if (!serverReachable) {
+                await stopRefresh();
+                return;
+            }
+
+            if (AppState.currentState !== 'active') return;
+
+            // Recover only on offline->online or when returning to foreground.
+            if (wasOnline !== true || !refreshStarted) {
+                await recoverAndStartRefresh();
+            }
+        };
+
+        const readConnectivity = async () => {
+            try {
+                const state = await Network.getNetworkStateAsync();
+                await applyConnectivity(state.isConnected === true, state.isInternetReachable);
+            } catch (error) {
+                console.warn('[connectivity] Could not read network state:', error);
+                await applyConnectivity(false, false);
+            }
+        };
+
+        void readConnectivity();
+
+        const networkSubscription = Network.addNetworkStateListener((state) => {
+            void applyConnectivity(state.isConnected === true, state.isInternetReachable);
+        });
 
         const appSubscription = AppState.addEventListener('change', (state) => {
             if (state === 'active') {
-                void supabase.auth.startAutoRefresh();
-                recoverSession();
+                void readConnectivity();
             } else {
-                void supabase.auth.stopAutoRefresh();
-            }
-        });
-
-        const networkSubscription = Network.addNetworkStateListener((state) => {
-            if (state.isConnected === true && state.isInternetReachable !== false) {
-                recoverSession();
+                // Invalidate a pending probe so it cannot restart refresh in background.
+                connectivitySequence += 1;
+                void stopRefresh();
             }
         });
 
         return () => {
             disposed = true;
-            appSubscription.remove();
+            connectivitySequence += 1;
             networkSubscription.remove();
-            void supabase.auth.stopAutoRefresh();
+            appSubscription.remove();
+            void stopRefresh();
         };
     }, []);
 
