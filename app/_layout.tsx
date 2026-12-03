@@ -35,7 +35,9 @@ export default function RootLayout() {
 
             recovery = (async () => {
                 try {
-                    await restoreServerSession();
+                    // The connectivity probe immediately before this call already
+                    // confirmed the backend, so do not make a duplicate health request.
+                    await restoreServerSession(undefined, true);
                 } catch (error) {
                     console.warn('[connectivity] Session recovery failed:', error);
                 }
@@ -62,10 +64,7 @@ export default function RootLayout() {
             }
         };
 
-        const applyConnectivity = async (
-            connected: boolean,
-            internetReachable?: boolean | null
-        ) => {
+        const applyConnectivity = async (connected: boolean) => {
             const sequence = ++connectivitySequence;
             let serverReachable = false;
 
@@ -99,7 +98,7 @@ export default function RootLayout() {
                 await applyConnectivity(state.isConnected === true);
             } catch (error) {
                 console.warn('[connectivity] Could not read network state:', error);
-                await applyConnectivity(false, false);
+                await applyConnectivity(false);
             }
         };
 
