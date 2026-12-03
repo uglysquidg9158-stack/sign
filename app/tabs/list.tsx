@@ -1,6 +1,7 @@
-import React,{useCallback,useState}from'react';
+import React,{useCallback,useEffect,useState}from'react';
 import{View,Text,TextInput,TouchableOpacity,StyleSheet,ScrollView,Alert,Modal,Image,useWindowDimensions,KeyboardAvoidingView,Platform}from'react-native';
 import{router,useFocusEffect}from'expo-router';
+import * as Network from 'expo-network';
 import{Account,getAccounts,getLoggedInAccount,updateAdminAccount,createAdminAccount,deleteAdminAccount,isServerReachable,restoreServerSession,validateUsername}from'../../database/account';
 import{addLog,getLocalAccounts,queueCreate,queueUpdate,queueDelete,localId}from'../../database/offline';
 
@@ -81,6 +82,26 @@ export default function List(){
   const account=await getLoggedInAccount();
   const session=await restoreServerSession(account?.id);
   setConnectionStatus(session?'online':'offline');
+ },[]);
+ useEffect(()=>{
+  let active=true;
+  const updateConnection=async(connected:boolean)=>{
+   if(!active)return;
+   if(!connected){setConnectionStatus('offline');return;}
+   setConnectionStatus('checking');
+   const reachable=await isServerReachable(1500);
+   if(!active)return;
+   if(!reachable){setConnectionStatus('offline');return;}
+   const account=await getLoggedInAccount();
+   const session=await restoreServerSession(account?.id);
+   if(active)setConnectionStatus(session?'online':'offline');
+  };
+  const subscription=Network.addNetworkStateListener(state=>{
+   // Check the real Supabase endpoint; Android's internetReachable flag may lag.
+   void updateConnection(state.isConnected===true);
+  });
+  void Network.getNetworkStateAsync().then(state=>updateConnection(state.isConnected===true)).catch(()=>updateConnection(false));
+  return()=>{active=false;subscription.remove();};
  },[]);
  useFocusEffect(useCallback(()=>{
   loadAccounts();
